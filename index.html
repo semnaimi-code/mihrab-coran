@@ -233,7 +233,7 @@ let dict=null,dictOff=false,sample=null,dictReady=false,dictWhy='';
 const cl=window.claude;
 function webDict(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return null;let r=null,hp=[],hf=[],hs=[],st='idle',want=false,fin='';
  const set=(s,reason)=>{st=s;hs.forEach(f=>f({state:s,reason}))};
- return{start(o){return new Promise((res,rej)=>{if(st!=='idle')return res();r=new SR();r.lang=(o&&o.language)||'ar-SA';r.continuous=true;r.interimResults=true;want=true;
+ return{start(o){return new Promise((res,rej)=>{if(st!=='idle')return res();r=new SR();r.lang=(o&&o.language)||'ar-SA';r.continuous=!IOS;r.interimResults=true;want=true;
   r.onstart=()=>{set('listening');res()};
   r.onresult=e=>{let p='';for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;if(e.results[i].isFinal)hf.forEach(f=>f({text:' '+t}));else p+=t}hp.forEach(f=>f({text:p}))};
   r.onerror=e=>{const c=e.error==='not-allowed'||e.error==='service-not-allowed'?'not_granted':e.error==='language-not-supported'?'unavailable':e.error==='no-speech'||e.error==='aborted'?'':'upstream_error';if(c){want=false;if(st==='starting'||st==='idle')rej({code:c});set('idle',c)}};
@@ -241,11 +241,31 @@ function webDict(){const SR=window.SpeechRecognition||window.webkitSpeechRecogni
   set('starting');try{r.start()}catch(x){set('idle','upstream_error');rej({code:'upstream_error'})}})},
   stop(){want=false;if(r&&st!=='idle'){set('finishing');return new Promise(res=>{const f=hs.push(e=>{if(e.state==='idle')res()});r.stop()})}return Promise.resolve()},
   active:()=>st!=='idle',onPartial:f=>{hp.push(f)},onFinal:f=>{hf.push(f)},onState:f=>{hs.push(f)}}}
-function wireDict(d){dict=d;d.onPartial(e=>{rec.partial=e.text;liveSoon()});d.onFinal(e=>{rec.final+=e.text;rec.partial='';liveSoon()});d.onState(e=>{rec.state=e.state;if(e.state==='idle'){if(e.reason&&!['stopped','viewer_stopped','hidden'].includes(e.reason))dictErr(e.reason);if(rec.active)finish()}drawMic()})}
+function wireDict(d){d.onPartial(e=>{rec.partial=e.text;liveSoon()});d.onFinal(e=>{rec.final+=e.text;rec.partial='';liveSoon()});d.onState(e=>{rec.state=e.state;if(e.state==='idle'){if(e.reason&&!['stopped','viewer_stopped','hidden'].includes(e.reason))dictErr(e.reason);if(rec.active)finish()}drawMic()})}
 const STANDALONE=!cl||!cl.use;
-if(STANDALONE){dictReady=true;const w=webDict();if(w)wireDict(w);else dictWhy='no-claude'}
+const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const PWA=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+let wEng=null,qEng=null,asrMod=null,asrReady=false;
+function asrStatus(t){const e=$('#heard');if(e)e.textContent=t}
+function asrProg(x){if(x&&x.status==='progress'&&x.total&&/decoder|encoder/.test(x.file||''))asrStatus('Téléchargement du modèle Coran : '+Math.round(x.progress||0)+' % de '+(x.file.includes('decoder')?'la partie 2/2':'la partie 1/2'));if(x&&x.status==='ready'){asrReady=true}}
+function getAsr(){if(!asrMod)asrMod=import('./asr.js').catch(e=>{asrMod=null;throw e});return asrMod}
+async function toPcm(blob){const buf=await blob.arrayBuffer();const AC=window.AudioContext||window.webkitAudioContext;const ac=new AC();const ab=await new Promise((res,rej)=>{const r=ac.decodeAudioData(buf,res,rej);if(r&&r.then)r.then(res,rej)});ac.close&&ac.close();
+ const n=Math.ceil(ab.duration*16000);const oc=new OfflineAudioContext(1,Math.max(n,1),16000);const s=oc.createBufferSource();s.buffer=ab;s.connect(oc.destination);s.start();const out=await oc.startRendering();return out.getChannelData(0)}
+function quranEng(){let hf=[],hs=[],st='idle',mr=null,chunks=[],stream=null,t0=0,tick=0;const set=(s,reason)=>{st=s;hs.forEach(f=>f({state:s,reason}))};
+ return{start(){return new Promise(async(res,rej)=>{if(st!=='idle')return res();set('starting');getAsr().then(m=>m.load(asrProg)).catch(()=>{});
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}catch(e){set('idle','not_granted');return rej({code:'not_granted'})}
+  chunks=[];try{mr=new MediaRecorder(stream)}catch(e){set('idle','upstream_error');return rej({code:'upstream_error'})}
+  mr.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};mr.start(1000);t0=Date.now();
+  tick=setInterval(()=>{const s=Math.round((Date.now()-t0)/1000);asrStatus('Enregistrement '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+(asrReady?'':' · préparation du modèle…'))},500);set('listening');res()})},
+  stop(){if(st!=='listening')return Promise.resolve();clearInterval(tick);set('finishing');return new Promise(res=>{mr.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());
+   try{const blob=new Blob(chunks,{type:mr.mimeType||'audio/mp4'});asrStatus('Analyse de ta récitation…');const pcm=await toPcm(blob);const m=await getAsr();const text=await m.transcribe(pcm,asrProg);asrStatus('');hf.forEach(f=>f({text:' '+text}));set('idle','stopped')}
+   catch(e){console.error(e);asrStatus('');set('idle','upstream_error')}res()};mr.stop()})},
+  active:()=>st!=='idle',onPartial:()=>{},onFinal:f=>{hf.push(f)},onState:f=>{hs.push(f)}}}
+function pickEngine(){dict=(ui.engine==='browser'&&wEng)?wEng:qEng||wEng}
+if(STANDALONE){dictReady=true;wEng=webDict();if(wEng)wireDict(wEng);if(navigator.mediaDevices&&window.MediaRecorder){qEng=quranEng();wireDict(qEng)}
+ if(!ui.engine)ui.engine=(IOS||!wEng)?'coran':'browser';pickEngine();if(!dict)dictWhy='no-claude'}
 if(cl&&cl.use){
- cl.use('dictation').then(d=>{dict=d;dictReady=true;if(!d){dictWhy='null';if(curView==='sourate'&&ui.mode==='reciter')route();return}d.onPartial(e=>{rec.partial=e.text;liveSoon()});d.onFinal(e=>{rec.final+=e.text;rec.partial='';liveSoon()});d.onState(e=>{rec.state=e.state;if(e.state==='idle'){if(e.reason&&!['stopped','viewer_stopped','hidden'].includes(e.reason))dictErr(e.reason);if(rec.active)finish()}drawMic()});if(curView==='sourate'&&ui.mode==='reciter')route()}).catch(()=>{dictReady=true;dictWhy='error'});
+ cl.use('dictation').then(d=>{dict=d;dictReady=true;if(!d){dictWhy='null';if(curView==='sourate'&&ui.mode==='reciter')route();return}wireDict(d);if(curView==='sourate'&&ui.mode==='reciter')route()}).catch(()=>{dictReady=true;dictWhy='error'});
  cl.use('sample').then(s=>{sample=s}).catch(()=>{});
 }
 
@@ -378,10 +398,11 @@ function modeRead(){
  optBind();bindVerseActs();bindPlayer(()=>c.v.map((_,i)=>i+1),()=>1);
  $('#allM').onclick=e=>{const b=e.target;if(b.dataset.c){c.v.forEach((_,i)=>{setMark(P(),'memo',S_n,i+1,true);setMark(P(),'learn',S_n,i+1,true)});save();route()}else{b.dataset.c=1;b.textContent='Confirmer : tout marquer mémorisé'}};
 }
-function rangeSel(){const N=ch(S_n).v.length;if(!ui.r||ui.r.s!==S_n)ui.r={s:S_n,a:1,b:Math.min(N,N>20?10:N)};const o=x=>Array.from({length:N},(_,i)=>`<option ${ui.r[x]===i+1?'selected':''}>${i+1}</option>`).join('');
+function ensureR(){const N=ch(S_n).v.length;if(!ui.r||ui.r.s!==S_n||ui.r.b>N)ui.r={s:S_n,a:1,b:Math.min(N,N>20?10:N)};return N}
+function rangeSel(){const N=ensureR();const o=x=>Array.from({length:N},(_,i)=>`<option ${ui.r[x]===i+1?'selected':''}>${i+1}</option>`).join('');
  return`<label class="f">Du verset <select id="ra">${o('a')}</select></label><label class="f">au <select id="rb">${o('b')}</select></label>`}
 function bindRange(){const a=$('#ra'),b=$('#rb');const f=()=>{let x=+a.value,y=+b.value;if(y<x){y=x;b.value=y}ui.r={s:S_n,a:x,b:y};saveUi();route()};a.onchange=f;b.onchange=f}
-const rlist=()=>{const r=[];for(let v=ui.r.a;v<=ui.r.b;v++)r.push(v);return r};
+const rlist=()=>{ensureR();const r=[];for(let v=ui.r.a;v<=ui.r.b;v++)r.push(v);return r};
 const isMark=t=>!norm(t);
 function maskWord(t,mode){if(isMark(t)||mode==='none')return esc(t);if(mode==='first'){const m=t.match(/^.[ً-ٰٟۖ-ۭ]*/u);return esc((m?m[0]:t[0])+'ـ ‥')}return`<span class="w hid">${esc(t)}</span>`}
 function modeMemo(){
@@ -408,13 +429,14 @@ function modeRecite(){
  if(!can&&!dictReady&&!dictOff){$('#body').innerHTML='<p class="load">Préparation du micro…</p>';setTimeout(()=>{if(!dictReady){dictReady=true;dictWhy='timeout';if(curView==='sourate'&&ui.mode==='reciter')route()}},8000);return}
  $('#body').innerHTML=`<div class="opts">${rangeSel()}
  <label class="f">Pendant la récitation, le texte est <select id="rm"><option value="hidden" ${ui.rmode==='hidden'?'selected':''}>masqué puis révélé</option><option value="shown" ${ui.rmode==='shown'?'selected':''}>visible</option></select></label>
- ${sw('o-tr','Traduction de ce que j’ai récité',o.trAfter)}</div>
- ${can?`<div class="mic"><button id="micB" aria-live="polite"></button><div class="heard ar" id="heard"></div><p class="note">Récite à voix haute en arabe. Les mots apparaissent au fur et à mesure qu’ils sont reconnus. Appuie à nouveau pour terminer.</p></div>`
+ ${sw('o-tr','Traduction de ce que j’ai récité',o.trAfter)}${STANDALONE&&wEng&&qEng?`<label class="f">Reconnaissance <select id="eng"><option value="coran" ${ui.engine==='coran'?'selected':''}>modèle Coran (recommandé)</option><option value="browser" ${ui.engine==='browser'?'selected':''}>navigateur (en direct)</option></select></label>`:''}</div>
+ ${can?`<div class="mic"><button id="micB" aria-live="polite"></button><div class="heard ar" id="heard"></div><p class="note">${dict===qEng&&qEng?'Récite à voix haute, puis appuie à nouveau pour terminer : l’analyse se fait à la fin. La première fois, le modèle de reconnaissance du Coran (environ 95 Mo) se télécharge, mieux vaut être en wifi ; ensuite il reste sur l’appareil.':'Récite à voix haute en arabe. Les mots apparaissent au fur et à mesure qu’ils sont reconnus. Appuie à nouveau pour terminer.'}</p></div>`
  :`<div class="msg"><b>La correction au micro n’est pas disponible ici.</b> Elle fonctionne dans Chrome ou Edge (ordinateur ou Android) et dans l’app Claude pour ordinateur. En attendant, utilise le mode auto-vérification : récite de tête, révèle chaque mot avec le bouton, puis note ton verset.<br><span class="note">Diagnostic : ${esc(whyText())}</span>${dictOff?' <button class="btn sm ghost" id="retryMic">Réessayer le micro</button>':''}</div>
  <div class="row" style="margin:14px 0"><button class="btn" id="nextW">Révéler le mot suivant</button><button class="btn ghost" id="showAll">Tout révéler</button></div>`}
  <div class="verses" id="rv">${rlist().map(v=>`<div class="vs" id="v${v}"><div class="art ar">${words(c.v[v-1][0]).map((t,i)=>isMark(t)?esc(t):`<span class="w ${ui.rmode==='hidden'?'hid':''}" data-w="${v}-${i}">${esc(t)}</span>`).join(' ')}<span class="vnum">${v}</span></div>${can?'':`<div class="act"><button class="pill m" data-self="${v}" data-ok="1">★ Je l’ai su</button><button class="pill" data-self="${v}">À revoir</button></div>`}</div>`).join('')}</div>
  <div id="result"></div>`;
  bindRange();$('#rm').onchange=e=>{ui.rmode=e.target.value;saveUi();route()};optBind();
+ const eg=$('#eng');if(eg)eg.onchange=()=>{ui.engine=eg.value;saveUi();pickEngine();dictOff=false;route()};
  if(can){$('#micB').onclick=micClick;drawMic()}
  else{let k=0;const ws=[...document.querySelectorAll('#rv .w')];
   $('#nextW').onclick=()=>{while(k<ws.length&&!ws[k].classList.contains('hid'))k++;if(k<ws.length){ws[k].classList.remove('hid');ws[k].classList.add('ok');ws[k].scrollIntoView({block:'nearest'})}};
