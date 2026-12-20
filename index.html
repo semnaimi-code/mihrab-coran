@@ -129,6 +129,11 @@ select{min-height:40px;padding:6px 10px;border-radius:10px;border:1.5px solid va
 .w.bad{color:var(--red);background:color-mix(in srgb,var(--red) 14%,transparent)}
 .w.miss{color:var(--red);text-decoration:line-through;opacity:.8;background:color-mix(in srgb,var(--red) 10%,transparent)}
 .w.todo{opacity:.35}
+.t0{color:#9b9488}.t1{color:#9b9488}.t2{color:#9b9488}.t3{color:#c99700}.t4{color:#e07000}.t5{color:#d2401a}.t6{color:#b0102a}.t7{color:#0a8ea0}.t8{color:#2e9a3f}.t9{color:#3f9a5a}.t10{color:#5aa86a}.t11{color:#1f8048}.t12{color:#8f8a80}.t13{color:#2f9068}.t14{color:#178a8a}.t15{color:#7350c0}.t16{color:#5060c0}
+.w.hid *{color:transparent!important}
+.tjl{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:14px}.tjl span::before{content:"";display:inline-block;width:11px;height:11px;border-radius:50%;background:currentColor;margin-inline-end:6px;vertical-align:-1px}.tjl span b{color:var(--ink);font-weight:600}
+.errbar{position:sticky;top:72px;z-index:12;display:none;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;border-radius:14px;background:var(--red);color:#fff;font-weight:700;margin:10px 0;box-shadow:0 6px 20px rgba(0,0,0,.25)}.errbar.on{display:flex}.errbar .btn{background:#fff;color:#1d1712}
+summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
 .panel{background:var(--card);border:1.5px solid var(--line);border-radius:18px;padding:18px;margin:18px 0}
 .panel h3{font-size:20px;margin-bottom:8px}
 .player{position:sticky;bottom:0;z-index:15;background:var(--field2);color:var(--onfield);border-top:2px solid var(--gold)}
@@ -251,15 +256,24 @@ function asrProg(x){if(x&&x.status==='progress'&&x.total&&/decoder|encoder/.test
 function getAsr(){if(!asrMod)asrMod=import('./asr.js').catch(e=>{asrMod=null;throw e});return asrMod}
 async function toPcm(blob){const buf=await blob.arrayBuffer();const AC=window.AudioContext||window.webkitAudioContext;const ac=new AC();const ab=await new Promise((res,rej)=>{const r=ac.decodeAudioData(buf,res,rej);if(r&&r.then)r.then(res,rej)});ac.close&&ac.close();
  const n=Math.ceil(ab.duration*16000);const oc=new OfflineAudioContext(1,Math.max(n,1),16000);const s=oc.createBufferSource();s.buffer=ab;s.connect(oc.destination);s.start();const out=await oc.startRendering();return out.getChannelData(0)}
-function quranEng(){let hf=[],hs=[],st='idle',mr=null,chunks=[],stream=null,t0=0,tick=0;const set=(s,reason)=>{st=s;hs.forEach(f=>f({state:s,reason}))};
- return{start(){return new Promise(async(res,rej)=>{if(st!=='idle')return res();set('starting');getAsr().then(m=>m.load(asrProg)).catch(()=>{});
-  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}catch(e){set('idle','not_granted');return rej({code:'not_granted'})}
-  chunks=[];try{mr=new MediaRecorder(stream)}catch(e){set('idle','upstream_error');return rej({code:'upstream_error'})}
-  mr.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};mr.start(1000);t0=Date.now();
-  tick=setInterval(()=>{const s=Math.round((Date.now()-t0)/1000);asrStatus('Enregistrement '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+(asrReady?'':' · préparation du modèle…'))},500);set('listening');res()})},
-  stop(){if(st!=='listening')return Promise.resolve();clearInterval(tick);set('finishing');return new Promise(res=>{mr.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());
-   try{const blob=new Blob(chunks,{type:mr.mimeType||'audio/mp4'});asrStatus('Analyse de ta récitation…');const pcm=await toPcm(blob);const m=await getAsr();const text=await m.transcribe(pcm,asrProg);asrStatus('');hf.forEach(f=>f({text:' '+text}));set('idle','stopped')}
-   catch(e){console.error(e);asrStatus('');set('idle','upstream_error')}res()};mr.stop()})},
+function quranEng(){let hf=[],hs=[],st='idle',stream=null,ac=null,proc=null,src=null,t0=0,tick=0,seg=[],segLen=0,spoke=false,sil=0,floor=.004,queue=Promise.resolve(),pend=0;
+ const set=(s,reason)=>{st=s;hs.forEach(f=>f({state:s,reason}))};
+ const cut=()=>{if(!spoke||segLen<16000*.6){seg=[];segLen=0;spoke=false;return}const a=new Float32Array(segLen);let o=0;for(const b of seg){a.set(b,o);o+=b.length}seg=[];segLen=0;spoke=false;pend++;
+  queue=queue.then(async()=>{try{const m=await getAsr();const t=await m.transcribe(a,asrProg);if(t&&t.trim())hf.forEach(f=>f({text:' '+t.trim()}))}catch(e){console.error(e)}pend--})};
+ return{start(){if(st==='idle'){try{const AC=window.AudioContext||window.webkitAudioContext;ac=new AC();ac.resume()}catch(e){}}return new Promise(async(res,rej)=>{if(st!=='idle')return res();set('starting');getAsr().then(m=>m.load(asrProg)).catch(()=>{});
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1}})}catch(e){set('idle','not_granted');return rej({code:'not_granted'})}
+  try{if(ac.state!=='running')await ac.resume();src=ac.createMediaStreamSource(stream);proc=ac.createScriptProcessor(4096,1,1);
+   const ratio=ac.sampleRate/16000;
+   proc.onaudioprocess=e=>{const x=e.inputBuffer.getChannelData(0);const n=Math.floor(x.length/ratio);const y=new Float32Array(n);let s2=0;
+    for(let i=0;i<n;i++){const p=i*ratio,k=p|0,f=p-k;const v=x[k]*(1-f)+(x[k+1]??x[k])*f;y[i]=v;s2+=v*v}
+    const rms=Math.sqrt(s2/Math.max(n,1)),dur=n/16000;if(!spoke)floor=floor*.95+Math.min(rms,.05)*.05;const thr=Math.max(.012,floor*3);
+    if(rms>thr){spoke=true;sil=0}else sil+=dur;
+    if(spoke||segLen<16000*.3){seg.push(y);segLen+=n}else{seg=[y];segLen=n}
+    if(spoke&&(sil>.7||segLen>16000*24))cut()};
+   src.connect(proc);proc.connect(ac.destination)}catch(e){stream.getTracks().forEach(t=>t.stop());set('idle','upstream_error');return rej({code:'upstream_error'})}
+  t0=Date.now();tick=setInterval(()=>{const s=Math.round((Date.now()-t0)/1000);asrStatus((asrReady?'J’écoute':'Préparation du modèle Coran…')+' · '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+(pend?' · analyse…':''))},400);set('listening');res()})},
+  stop(){if(st!=='listening')return Promise.resolve();clearInterval(tick);set('finishing');try{proc.disconnect();src.disconnect();stream.getTracks().forEach(t=>t.stop());ac.close()}catch(e){}
+   cut();asrStatus('Analyse de la fin de ta récitation…');return queue.then(()=>{asrStatus('');set('idle','stopped')})},
   active:()=>st!=='idle',onPartial:()=>{},onFinal:f=>{hf.push(f)},onState:f=>{hs.push(f)}}}
 function pickEngine(){dict=(ui.engine==='browser'&&wEng)?wEng:qEng||wEng}
 if(STANDALONE){dictReady=true;wEng=webDict();if(wEng)wireDict(wEng);if(navigator.mediaDevices&&window.MediaRecorder){qEng=quranEng();wireDict(qEng)}
@@ -274,14 +288,14 @@ function norm(w){return w.replace(/[ٱآأإ]/g,'ا').replace(/[ً-ٰٟۖ-ۭـ]/
 function lev(a,b){if(a===b)return 0;const m=a.length,n=b.length;if(!m||!n)return m||n;let p=Array.from({length:n+1},(_,j)=>j);for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[n]}
 const simC=new Map();
 function sim(a,b){const k=a+'|'+b;let v=simC.get(k);if(v===undefined){v=1-lev(a,b)/Math.max(a.length,b.length,1);if(simC.size>50000)simC.clear();simC.set(k,v)}return v}
-const DEL=1,INS=.7;
+const DEL=.5,INS=.9;
 function align(H,E){
  const n=H.length,m=E.length,D=[],B=[];
  for(let i=0;i<=n;i++){D.push(new Float32Array(m+1));B.push(new Uint8Array(m+1))}
- for(let j=1;j<=m;j++){D[0][j]=j*DEL;B[0][j]=2}
+ for(let j=1;j<=m;j++){D[0][j]=D[0][j-1]+DEL-j*1e-5;B[0][j]=2}
  for(let i=1;i<=n;i++){D[i][0]=i*.3;B[i][0]=1;
   for(let j=1;j<=m;j++){const s=sim(H[i-1],E[j-1]);const sc=s>=.75?0:s>=.5?.5:1.2;
-   let best=D[i-1][j-1]+sc,b=0;const a=D[i-1][j]+INS,c=D[i][j-1]+DEL;if(a<best){best=a;b=1}if(c<best){best=c;b=2}D[i][j]=best;B[i][j]=b}}
+   let best=D[i-1][j-1]+sc,b=0;const a=D[i-1][j]+INS,c=D[i][j-1]+DEL-j*1e-5;if(a<best){best=a;b=1}if(c<best){best=c;b=2}D[i][j]=best;B[i][j]=b}}
  let end=0,bv=Infinity;for(let j=0;j<=m;j++){const v=D[n][j]+(m-j)*.001;if(v<=bv){bv=v;end=j}}
  if(!n)end=0;
  const lab=new Array(m).fill('todo'),heard=new Array(m).fill('');const extra=[];let i=n,j=end;
@@ -369,7 +383,7 @@ let S_n=0;
 function viewSurah(n){
  S_n=n;const c=ch(n),p=P(),N=c.v.length,l=(p.learn[n]||[]).length,m=(p.memo[n]||[]).length;
  if(pl.s!==n){stopAudio();pl.s=n}
- if(hasAudio(n))surahBuf(n).catch(()=>{});
+ if(hasAudio(n))surahBuf(n).catch(()=>{});tjEnsure(n);
  const tabs=[['lire','Lire & écouter'],['memoriser','Mémoriser'],['reciter','Réciter']];
  app.innerHTML=`<section class="sv"><div class="wrap">
  <div class="ttl"><a class="btn ghost sm" href="#accueil">← Sourates</a><div><h1>${n}. ${esc(c.tl)}</h1><div class="meta">${esc(c.fr)} · ${c.type==='meccan'?'mecquoise':'médinoise'} · ${N} versets${hasAudio(n)?' · audio inclus':''}</div></div><div class="arname ar">${esc(c.ar)}</div></div>
@@ -380,7 +394,7 @@ function viewSurah(n){
  ({lire:modeRead,memoriser:modeMemo,reciter:modeRecite})[ui.mode]();
 }
 function sw(id,label,on){return`<label class="sw"><input type="checkbox" id="${id}" ${on?'checked':''}>${label}</label>`}
-function optBind(){const p=P();[['o-fr','fr'],['o-taf','tafsir'],['o-tr','trAfter']].forEach(([id,k])=>{const e=document.getElementById(id);if(e)e.onchange=()=>{p.opts[k]=e.checked;save();route()}})}
+function optBind(){const p=P();[['o-fr','fr'],['o-taf','tafsir'],['o-tr','trAfter'],['o-tj','tj']].forEach(([id,k])=>{const e=document.getElementById(id);if(e)e.onchange=()=>{p.opts[k]=e.checked;save();route()}})}
 function playerBar(){return hasAudio(S_n)?`<div class="player"><div class="wrap"><button class="btn sm" id="pp"></button><span class="now" id="now"></span><label class="f">Vitesse <select id="spd">${[.75,1,1.25].map(v=>`<option value="${v}" ${ui.speed==v?'selected':''}>${v}×</option>`).join('')}</select></label></div></div>`:''}
 function drawPlayer(){const b=$('#pp');if(!b)return;b.textContent=pl.on?'❚❚ Pause':'▶ Écouter';const v=pl.queue[pl.qi];$('#now').textContent=pl.on&&v?`Verset ${v}${pl.repN>1?` · répétition ${pl.rep+1}/${pl.repN}`:''}`:'Récitation : Saad al-Ghamdi'}
 function bindPlayer(getList,rep){const b=$('#pp');if(!b)return;b.onclick=()=>{if(pl.on){player.pause();pl.on=false;drawPlayer()}else if(player.src&&pl.queue.length&&player.currentTime>0&&!player.ended){pl.on=true;player.play().catch(()=>{});drawPlayer()}else playList(S_n,getList(),rep())};$('#spd').onchange=e=>{ui.speed=+e.target.value;player.playbackRate=ui.speed;saveUi()};drawPlayer()}
@@ -391,10 +405,15 @@ function bindVerseActs(){document.querySelectorAll('.pill[data-k]').forEach(b=>b
  document.querySelectorAll('[data-play]').forEach(b=>b.onclick=()=>playList(S_n,[+b.dataset.play],1));
  document.querySelectorAll('[data-taf]').forEach(b=>b.onclick=()=>openTafsir(S_n,+b.dataset.taf))}
 function verseActs(v){const o=P().opts;return`<div class="act">${hasAudio(S_n)?`<button class="pill" data-play="${v}">▶ Écouter</button>`:''}${o.tafsir?`<button class="pill" data-taf="${v}">Tafsir Ibn Kathir</button>`:''}${marksHtml(v)}</div>`}
+const TJ={},tjLoad={};const TJN=["Hamzat al-wasl (non prononcée)", "Lam solaire (non prononcée)", "Lettre muette", "Madd naturel, 2 temps", "Madd jaïz / ʿarid, 2, 4 ou 6 temps", "Madd wajib muttasil, 4 ou 5 temps", "Madd lazim, 6 temps", "Qalqala (rebond)", "Ghunna (nasalisation)", "Ikhfa (dissimulation)", "Ikhfa shafawi", "Idgham avec ghunna", "Idgham sans ghunna", "Idgham shafawi", "Iqlab (noun → mim)", "Idgham mutajanisayn", "Idgham mutaqaribayn"];
+const tjOn=()=>P().opts.tj!==false;
+function tjHtml(s,v){const g=TJ[s]&&TJ[s][v-1];return g?g.map(([t,r])=>r<0?esc(t):`<span class="t${r}">${esc(t)}</span>`).join(''):null}
+function tjEnsure(n){if(!tjOn()||TJ[n]||tjLoad[n])return;tjLoad[n]=getJSON('data/tajweed/'+n+'.json').then(d=>{TJ[n]=d;if(curView==='sourate'&&S_n===n&&ui.mode!=='reciter')route()}).catch(()=>{delete tjLoad[n]})}
+const tjLegend=()=>tjOn()?`<details class="panel"><summary>Légende des couleurs du tajwid</summary><div class="tjl">${TJN.map((n,i)=>i===1||i===2?'':`<span class="t${i}"><b>${i===0?'Lettres non prononcées (hamzat al-wasl, lam solaire, lettre muette)':n}</b></span>`).join('')}</div><p class="note">Couleurs d’après le texte tajwid de quran.com (lecture continue, riwaya Hafs). Elles indiquent les règles à appliquer ; l’application ne vérifie pas encore si tu les appliques.</p></details>`:'';
 function modeRead(){
  const c=ch(S_n),o=P().opts;
- $('#body').innerHTML=`<div class="opts">${sw('o-fr','Traduction française',o.fr)}${sw('o-taf','Tafsir Ibn Kathir',o.tafsir)}<button class="btn ghost sm" id="allM">Marquer toute la sourate comme mémorisée</button></div>${basm(S_n)}
- <div class="verses">${c.v.map(([a,f],i)=>`<div class="vs" id="v${i+1}"><div class="art ar">${esc(a)}<span class="vnum">${i+1}</span></div>${o.fr?`<div class="fr">${i+1}. ${esc(f)}</div>`:''}${verseActs(i+1)}</div>`).join('')}</div>${playerBar()}`;
+ $('#body').innerHTML=`<div class="opts">${sw('o-fr','Traduction française',o.fr)}${sw('o-taf','Tafsir Ibn Kathir',o.tafsir)}${sw('o-tj','Couleurs du tajwid',tjOn())}<button class="btn ghost sm" id="allM">Marquer toute la sourate comme mémorisée</button></div>${tjLegend()}${basm(S_n)}
+ <div class="verses">${c.v.map(([a,f],i)=>`<div class="vs" id="v${i+1}"><div class="art ar">${(tjOn()&&tjHtml(S_n,i+1))||esc(a)}<span class="vnum">${i+1}</span></div>${o.fr?`<div class="fr">${i+1}. ${esc(f)}</div>`:''}${verseActs(i+1)}</div>`).join('')}</div>${playerBar()}`;
  optBind();bindVerseActs();bindPlayer(()=>c.v.map((_,i)=>i+1),()=>1);
  $('#allM').onclick=e=>{const b=e.target;if(b.dataset.c){c.v.forEach((_,i)=>{setMark(P(),'memo',S_n,i+1,true);setMark(P(),'learn',S_n,i+1,true)});save();route()}else{b.dataset.c=1;b.textContent='Confirmer : tout marquer mémorisé'}};
 }
@@ -410,10 +429,10 @@ function modeMemo(){
  $('#body').innerHTML=`<div class="opts">${rangeSel()}
  <label class="f">Texte <select id="hide"><option value="none" ${ui.hide==='none'?'selected':''}>visible</option><option value="first" ${ui.hide==='first'?'selected':''}>1ʳᵉ lettre seulement</option><option value="hide" ${ui.hide==='hide'?'selected':''}>masqué (touche pour révéler)</option></select></label>
  <label class="f">Répéter chaque verset <select id="rep">${[1,3,5,10].map(n=>`<option ${ui.rep==n?'selected':''}>${n}</option>`).join('')}</select> fois</label>
- ${sw('o-loop','Boucler la sélection',ui.loop)}</div>
+ ${sw('o-loop','Boucler la sélection',ui.loop)}${sw('o-tj','Couleurs du tajwid',tjOn())}</div>
  ${hasAudio(S_n)?'<p class="note">Un verset écouté en entier avec ses répétitions est compté comme « appris ». Quand tu le connais par cœur, passe à l’onglet Réciter pour le valider en « mémorisé ».</p>':'<div class="msg">L’audio de cette sourate n’est pas inclus dans cette version. Tu peux mémoriser avec le texte masqué et valider dans l’onglet Réciter.</div>'}
- <div class="verses">${rlist().map(v=>{const a=c.v[v-1][0];return`<div class="vs" id="v${v}"><div class="art ar" data-rv="${v}">${words(a).map(t=>maskWord(t,ui.hide)).join(' ')}<span class="vnum">${v}</span></div>${P().opts.fr?`<div class="fr">${v}. ${esc(c.v[v-1][1])}</div>`:''}${verseActs(v)}</div>`}).join('')}</div>${playerBar()}`;
- bindRange();bindVerseActs();
+ <div class="verses">${rlist().map(v=>{const a=c.v[v-1][0];return`<div class="vs" id="v${v}"><div class="art ar" data-rv="${v}">${ui.hide==='none'&&tjOn()&&tjHtml(S_n,v)||words(a).map(t=>maskWord(t,ui.hide)).join(' ')}<span class="vnum">${v}</span></div>${P().opts.fr?`<div class="fr">${v}. ${esc(c.v[v-1][1])}</div>`:''}${verseActs(v)}</div>`}).join('')}</div>${playerBar()}`;
+ bindRange();bindVerseActs();optBind();
  $('#hide').onchange=e=>{ui.hide=e.target.value;saveUi();route()};$('#rep').onchange=e=>{ui.rep=+e.target.value;saveUi();pl.repN=ui.rep};$('#o-loop').onchange=e=>{ui.loop=e.target.checked;saveUi()};
  document.querySelectorAll('[data-rv]').forEach(el=>el.onclick=()=>{const h=el.querySelector('.w.hid');if(h)h.classList.remove('hid');else if(ui.hide!=='none'){const v=+el.dataset.rv;el.innerHTML=words(c.v[v-1][0]).map(esc).join(' ')+`<span class="vnum">${v}</span>`}});
  bindPlayer(rlist,()=>ui.rep);
@@ -429,13 +448,15 @@ function modeRecite(){
  if(!can&&!dictReady&&!dictOff){$('#body').innerHTML='<p class="load">Préparation du micro…</p>';setTimeout(()=>{if(!dictReady){dictReady=true;dictWhy='timeout';if(curView==='sourate'&&ui.mode==='reciter')route()}},8000);return}
  $('#body').innerHTML=`<div class="opts">${rangeSel()}
  <label class="f">Pendant la récitation, le texte est <select id="rm"><option value="hidden" ${ui.rmode==='hidden'?'selected':''}>masqué puis révélé</option><option value="shown" ${ui.rmode==='shown'?'selected':''}>visible</option></select></label>
- ${sw('o-tr','Traduction de ce que j’ai récité',o.trAfter)}${STANDALONE&&wEng&&qEng?`<label class="f">Reconnaissance <select id="eng"><option value="coran" ${ui.engine==='coran'?'selected':''}>modèle Coran (recommandé)</option><option value="browser" ${ui.engine==='browser'?'selected':''}>navigateur (en direct)</option></select></label>`:''}</div>
+ ${sw('o-tr','Traduction de ce que j’ai récité',o.trAfter)}${sw('o-stop','M’arrêter à la première erreur',ui.stopErr)}${STANDALONE&&wEng&&qEng?`<label class="f">Reconnaissance <select id="eng"><option value="coran" ${ui.engine==='coran'?'selected':''}>modèle Coran (recommandé)</option><option value="browser" ${ui.engine==='browser'?'selected':''}>navigateur (en direct)</option></select></label>`:''}</div>
  ${can?`<div class="mic"><button id="micB" aria-live="polite"></button><div class="heard ar" id="heard"></div><p class="note">${dict===qEng&&qEng?'Récite à voix haute, puis appuie à nouveau pour terminer : l’analyse se fait à la fin. La première fois, le modèle de reconnaissance du Coran (environ 95 Mo) se télécharge, mieux vaut être en wifi ; ensuite il reste sur l’appareil.':'Récite à voix haute en arabe. Les mots apparaissent au fur et à mesure qu’ils sont reconnus. Appuie à nouveau pour terminer.'}</p></div>`
  :`<div class="msg"><b>La correction au micro n’est pas disponible ici.</b> Elle fonctionne dans Chrome ou Edge (ordinateur ou Android) et dans l’app Claude pour ordinateur. En attendant, utilise le mode auto-vérification : récite de tête, révèle chaque mot avec le bouton, puis note ton verset.<br><span class="note">Diagnostic : ${esc(whyText())}</span>${dictOff?' <button class="btn sm ghost" id="retryMic">Réessayer le micro</button>':''}</div>
  <div class="row" style="margin:14px 0"><button class="btn" id="nextW">Révéler le mot suivant</button><button class="btn ghost" id="showAll">Tout révéler</button></div>`}
+ <div class="errbar" id="errbar" role="alert"></div>
  <div class="verses" id="rv">${rlist().map(v=>`<div class="vs" id="v${v}"><div class="art ar">${words(c.v[v-1][0]).map((t,i)=>isMark(t)?esc(t):`<span class="w ${ui.rmode==='hidden'?'hid':''}" data-w="${v}-${i}">${esc(t)}</span>`).join(' ')}<span class="vnum">${v}</span></div>${can?'':`<div class="act"><button class="pill m" data-self="${v}" data-ok="1">★ Je l’ai su</button><button class="pill" data-self="${v}">À revoir</button></div>`}</div>`).join('')}</div>
  <div id="result"></div>`;
  bindRange();$('#rm').onchange=e=>{ui.rmode=e.target.value;saveUi();route()};optBind();
+ const os=$('#o-stop');if(os)os.onchange=()=>{ui.stopErr=os.checked;saveUi()};
  const eg=$('#eng');if(eg)eg.onchange=()=>{ui.engine=eg.value;saveUi();pickEngine();dictOff=false;route()};
  if(can){$('#micB').onclick=micClick;drawMic()}
  else{let k=0;const ws=[...document.querySelectorAll('#rv .w')];
@@ -450,6 +471,8 @@ function drawMic(){const b=$('#micB');if(!b)return;const on=rec.state!=='idle';b
 function micClick(){
  if(!dict)return;
  if(rec.state!=='idle'){dict.stop().catch(()=>{});return}
+ try{if(!beepAc){const AC=window.AudioContext||window.webkitAudioContext;beepAc=new AC()}beepAc.resume()}catch(e){}
+ alerted=new Set();errN=0;const eb=$('#errbar');if(eb)eb.classList.remove('on');
  stopAudio();rec.final='';rec.partial='';rec.active=true;rec.E=buildExpected();$('#result').innerHTML='';
  document.querySelectorAll('#rv .w').forEach(w=>{w.className='w'+(ui.rmode==='hidden'?' hid':'')});
  dict.start({language:STANDALONE?'ar-SA':AR[arI]}).catch(e=>{rec.active=false;dictErr(e&&e.code)});
@@ -463,12 +486,18 @@ function dictErr(code){
  if(code==='unavailable'||code==='not_granted'){dictOff=true;dictWhy=code;if(curView==='sourate'&&ui.mode==='reciter')route()}
  toast(m)}
 const heardWords=()=>(rec.final+' '+rec.partial).split(/\s+/).map(norm).filter(Boolean);
-function liveSoon(){if(!rec.active)return;const h=$('#heard');if(h)h.textContent=(rec.final+' '+rec.partial).trim().split(/\s+/).slice(-12).join(' ');if(liveT)return;liveT=setTimeout(()=>{liveT=0;paint(align(heardWords(),rec.E.map(e=>e.n)),true)},250)}
+function liveSoon(){if(!rec.active)return;const h=$('#heard');if(h)h.textContent=(rec.final+' '+rec.partial).trim().split(/\s+/).slice(-12).join(' ');if(liveT)return;liveT=setTimeout(()=>{liveT=0;const r=align(heardWords(),rec.E.map(e=>e.n));paint(r,true);checkErrors(r)},250)}
+let alerted=new Set(),errN=0,beepAc=null;
+function beep(){try{if(!beepAc)return;const o=beepAc.createOscillator(),g=beepAc.createGain();o.frequency.value=196;o.type='triangle';g.gain.setValueAtTime(.0001,beepAc.currentTime);g.gain.exponentialRampToValueAtTime(.35,beepAc.currentTime+.02);g.gain.exponentialRampToValueAtTime(.0001,beepAc.currentTime+.35);o.connect(g);g.connect(beepAc.destination);o.start();o.stop(beepAc.currentTime+.4)}catch(e){}try{navigator.vibrate&&navigator.vibrate(180)}catch(e){}}
+function alertErr(msg,v){errN++;const b=$('#errbar');if(!b)return;b.innerHTML=`<span style="margin-inline-end:auto">${esc(msg)}${errN>1?` · ${errN} erreurs`:''}</span>${hasAudio(S_n)?`<button class="btn sm" data-ep="${v}">▶ Écouter le verset ${v}</button>`:''}`;b.classList.add('on');const pb=b.querySelector('[data-ep]');if(pb)pb.onclick=()=>playList(S_n,[v],1);beep();if(ui.stopErr&&rec.active&&dict)dict.stop().catch(()=>{})}
+function checkErrors(r){let last=-1;r.lab.forEach((l,k)=>{if(l==='ok'||l==='near')last=k});const byV={};rec.E.forEach((e,k)=>{(byV[e.v]||(byV[e.v]=[])).push(k)});
+ for(const v in byV){const ks=byV[v];if(ks[ks.length-1]<last&&ks.every(k=>r.lab[k]==='miss')&&!alerted.has('v'+v)){alerted.add('v'+v);ks.forEach(k=>alerted.add(k));alertErr(`Verset ${v} oublié`,+v)}}
+ r.lab.forEach((l,k)=>{if(k<last&&(l==='miss'||l==='bad')&&!alerted.has(k)){alerted.add(k);const e=rec.E[k],w=words(ch(S_n).v[e.v-1][0])[e.i];alertErr(l==='miss'?`Mot oublié, verset ${e.v} : ${w}`:`Erreur, verset ${e.v} : ${w}`+(r.heard[k]?` (entendu : ${r.heard[k]})`:''),e.v)}})}
 function paint(r,live){rec.E.forEach((e,k)=>{const el=document.querySelector(`[data-w="${e.v}-${e.i}"]`);if(!el)return;const l=r.lab[k];
  if(l==='todo'){el.className='w'+(ui.rmode==='hidden'?' hid':'')+(live?'':' todo')}else el.className='w '+l;
  el.title=r.heard[k]?'Entendu : '+r.heard[k]:l==='miss'?'Mot oublié':''})}
 function finish(){
- rec.active=false;const H=heardWords();const r=align(H,rec.E.map(e=>e.n));paint(r,false);
+ rec.active=false;const H=heardWords();const r=align(H,rec.E.map(e=>e.n));paint(r,false);checkErrors(r);
  const c=ch(S_n),per={};rec.E.forEach((e,k)=>{const o=per[e.v]||(per[e.v]={n:0,sc:0,reached:0});o.n++;const l=r.lab[k];if(l!=='todo')o.reached++;o.sc+=l==='ok'?1:l==='near'?.6:0});
  const vs=Object.entries(per).map(([v,o])=>({v:+v,score:o.sc/o.n,done:o.reached/o.n>=.8}));
  const done=vs.filter(x=>x.done);
@@ -479,7 +508,7 @@ function finish(){
  $('#result').innerHTML=`<div class="panel"><div class="score"><div class="big">${Math.round(tot*100)}%</div><div><b>${done.length} verset${done.length>1?'s':''} récité${done.length>1?'s':''}</b><br><span class="note">${cnt('ok')} mots justes · ${cnt('near')} approximatifs · ${cnt('bad')} différents · ${cnt('miss')} oubliés</span></div></div>
  <div class="legend" style="margin:12px 0"><span style="color:var(--teal)">juste</span><span style="color:var(--amber)">approximatif</span><span style="color:var(--red)">différent ou oublié</span></div>
  <p class="note">${newM?`${newM} verset${newM>1?'s':''} validé${newM>1?'s':''} comme mémorisé${newM>1?'s':''}. `:''}${newL?`${newL} nouveau${newL>1?'x':''} verset${newL>1?'s':''} appris. `:''}${ui.rmode==='hidden'?'Un verset récité texte masqué avec au moins 85 % de mots justes est compté comme mémorisé.':'Texte visible : la récitation compte pour l’apprentissage. Masque le texte pour valider la mémorisation.'} Survole ou touche un mot coloré pour voir ce qui a été entendu.</p>
- ${vs.map(x=>`<div class="row" style="margin:6px 0"><span class="pill">Verset ${x.v}</span><div class="track" style="flex:1 1 140px;height:8px"><div class="fill m" style="width:${x.done?Math.round(x.score*100):0}%"></div></div><span class="note">${x.done?Math.round(x.score*100)+' %':'non récité'}</span>${hasAudio(S_n)?`<button class="pill" data-play="${x.v}">▶ Écouter la bonne récitation</button>`:''}</div>`).join('')}
+ ${vs.map(x=>`<div class="row" style="margin:6px 0"><span class="pill">Verset ${x.v}</span><div class="track" style="flex:1 1 140px;height:8px"><div class="fill m" style="width:${x.done?Math.round(x.score*100):0}%"></div></div><span class="note" ${x.done&&x.score===0?'style="color:var(--red);font-weight:700"':''}>${x.done?(x.score===0?'oublié':Math.round(x.score*100)+' %'):'non récité'}</span>${hasAudio(S_n)?`<button class="pill" data-play="${x.v}">▶ Écouter la bonne récitation</button>`:''}</div>`).join('')}
  <div class="row" style="margin-top:12px"><button class="btn sm" id="again">Recommencer</button><button class="btn ghost sm" id="reveal">Révéler tout le texte</button></div></div>
  ${P().opts.trAfter&&done.length?`<div class="panel"><h3>Traduction de ce que tu as récité</h3>${done.map(x=>`<p><b>${S_n}:${x.v}</b> ${esc(c.v[x.v-1][1])}</p>`).join('')}<p class="note">Ce qu’a entendu la reconnaissance : <span class="ar" style="font-size:20px">${esc((rec.final).trim())}</span></p></div>`:''}`;
  document.querySelectorAll('#result [data-play]').forEach(b=>b.onclick=()=>playList(S_n,[+b.dataset.play],1));
