@@ -237,6 +237,14 @@ function pushRemote(){if(!dref)return;clearTimeout(pushT);pushT=setTimeout(()=>{
 /* ---------- capabilities ---------- */
 let dict=null,dictOff=false,sample=null,dictReady=false,dictWhy='';
 const cl=window.claude;
+
+function wav(chunks){let n=0;chunks.forEach(c=>n+=c.length);const b=new ArrayBuffer(44+n*2),d=new DataView(b);const W=(o,s)=>{for(let i=0;i<s.length;i++)d.setUint8(o+i,s.charCodeAt(i))};
+ W(0,'RIFF');d.setUint32(4,36+n*2,true);W(8,'WAVE');W(12,'fmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,16000,true);d.setUint32(28,32000,true);d.setUint16(32,2,true);d.setUint16(34,16,true);W(36,'data');d.setUint32(40,n*2,true);
+ let o=44;chunks.forEach(c=>{for(let i=0;i<c.length;i++){const v=Math.max(-1,Math.min(1,c[i]));d.setInt16(o,v<0?v*32768:v*32767,true);o+=2}});return new Blob([b],{type:'audio/wav'})}
+let myUrl=null;
+function onMyAudio(u){if(myUrl)URL.revokeObjectURL(myUrl);myUrl=u;drawMyRec()}
+function drawMyRec(){const e=$('#myrec');if(!e||!myUrl)return;e.innerHTML=`<div class="panel" style="margin:12px 0 0"><h3>Réécouter ma récitation</h3><audio controls preload="auto" src="${myUrl}" style="width:100%"></audio>${hasAudio(S_n)?`<div class="row" style="margin-top:10px"><button class="btn ghost sm" id="cmpR">▶ Écouter le récitateur sur les mêmes versets</button></div>`:''}</div>`;const c=$('#cmpR');if(c)c.onclick=()=>playList(S_n,rlist(),1)}
+const myRec=(()=>{let mr=null,st=null,ch=[];return{start(){if(!navigator.mediaDevices||!window.MediaRecorder)return;navigator.mediaDevices.getUserMedia({audio:true}).then(s=>{st=s;ch=[];mr=new MediaRecorder(s);mr.ondataavailable=e=>{if(e.data&&e.data.size)ch.push(e.data)};mr.onstop=()=>{st.getTracks().forEach(t=>t.stop());if(ch.length)onMyAudio(URL.createObjectURL(new Blob(ch,{type:mr.mimeType||'audio/webm'})))};mr.start()}).catch(()=>{})},stop(){try{if(mr&&mr.state!=='inactive')mr.stop()}catch(e){}}}})();
 function webDict(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return null;let r=null,hp=[],hf=[],hs=[],st='idle',want=false,fin='';
  const set=(s,reason)=>{st=s;hs.forEach(f=>f({state:s,reason}))};
  return{start(o){return new Promise((res,rej)=>{if(st!=='idle')return res();r=new SR();r.lang=(o&&o.language)||'ar-SA';r.continuous=!IOS;r.interimResults=true;want=true;
@@ -244,8 +252,9 @@ function webDict(){const SR=window.SpeechRecognition||window.webkitSpeechRecogni
   r.onresult=e=>{let p='';for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;if(e.results[i].isFinal)hf.forEach(f=>f({text:' '+t}));else p+=t}hp.forEach(f=>f({text:p}))};
   r.onerror=e=>{const c=e.error==='not-allowed'||e.error==='service-not-allowed'?'not_granted':e.error==='language-not-supported'?'unavailable':e.error==='no-speech'||e.error==='aborted'?'':'upstream_error';if(c){want=false;if(st==='starting'||st==='idle')rej({code:c});set('idle',c)}};
   r.onend=()=>{if(want&&st==='listening'){try{r.start();return}catch(x){}}if(st!=='idle')set('idle','stopped')};
-  set('starting');try{r.start()}catch(x){set('idle','upstream_error');rej({code:'upstream_error'})}})},
-  stop(){want=false;if(r&&st!=='idle'){set('finishing');return new Promise(res=>{const f=hs.push(e=>{if(e.state==='idle')res()});r.stop()})}return Promise.resolve()},
+  set('starting');try{r.start()}catch(x){set('idle','upstream_error');rej({code:'upstream_error'})}
+  myRec.start()})},
+  stop(){want=false;myRec.stop();if(r&&st!=='idle'){set('finishing');return new Promise(res=>{const f=hs.push(e=>{if(e.state==='idle')res()});r.stop()})}return Promise.resolve()},
   active:()=>st!=='idle',onPartial:f=>{hp.push(f)},onFinal:f=>{hf.push(f)},onState:f=>{hs.push(f)}}}
 function wireDict(d){d.onPartial(e=>{rec.partial=e.text;liveSoon()});d.onFinal(e=>{rec.final+=e.text;rec.partial='';liveSoon()});d.onState(e=>{rec.state=e.state;if(e.state==='idle'){if(e.reason&&!['stopped','viewer_stopped','hidden'].includes(e.reason))dictErr(e.reason);if(rec.active)finish()}drawMic()})}
 const STANDALONE=!cl||!cl.use;
@@ -257,7 +266,7 @@ function asrProg(x){if(x&&x.status==='progress'&&x.total&&/decoder|encoder/.test
 function getAsr(){if(!asrMod)asrMod=import('./asr.js').catch(e=>{asrMod=null;throw e});return asrMod}
 async function toPcm(blob){const buf=await blob.arrayBuffer();const AC=window.AudioContext||window.webkitAudioContext;const ac=new AC();const ab=await new Promise((res,rej)=>{const r=ac.decodeAudioData(buf,res,rej);if(r&&r.then)r.then(res,rej)});ac.close&&ac.close();
  const n=Math.ceil(ab.duration*16000);const oc=new OfflineAudioContext(1,Math.max(n,1),16000);const s=oc.createBufferSource();s.buffer=ab;s.connect(oc.destination);s.start();const out=await oc.startRendering();return out.getChannelData(0)}
-function quranEng(){let hf=[],hs=[],st='idle',stream=null,ac=null,proc=null,src=null,t0=0,tick=0,seg=[],segLen=0,spoke=false,sil=0,floor=.004,queue=Promise.resolve(),pend=0;
+function quranEng(){let all=[],hf=[],hs=[],st='idle',stream=null,ac=null,proc=null,src=null,t0=0,tick=0,seg=[],segLen=0,spoke=false,sil=0,floor=.004,queue=Promise.resolve(),pend=0;
  const set=(s,reason)=>{st=s;hs.forEach(f=>f({state:s,reason}))};
  const cut=()=>{if(!spoke||segLen<16000*.6){seg=[];segLen=0;spoke=false;return}const a=new Float32Array(segLen);let o=0;for(const b of seg){a.set(b,o);o+=b.length}seg=[];segLen=0;spoke=false;pend++;
   queue=queue.then(async()=>{try{const m=await getAsr();const t=await m.transcribe(a,asrProg);if(t&&t.trim())hf.forEach(f=>f({text:' '+t.trim()}))}catch(e){console.error(e)}pend--})};
@@ -269,12 +278,12 @@ function quranEng(){let hf=[],hs=[],st='idle',stream=null,ac=null,proc=null,src=
     for(let i=0;i<n;i++){const p=i*ratio,k=p|0,f=p-k;const v=x[k]*(1-f)+(x[k+1]??x[k])*f;y[i]=v;s2+=v*v}
     const rms=Math.sqrt(s2/Math.max(n,1)),dur=n/16000;if(!spoke)floor=floor*.95+Math.min(rms,.05)*.05;const thr=Math.max(.012,floor*3);
     if(rms>thr){spoke=true;sil=0}else sil+=dur;
-    if(spoke||segLen<16000*.3){seg.push(y);segLen+=n}else{seg=[y];segLen=n}
+    all.push(y);if(spoke||segLen<16000*.3){seg.push(y);segLen+=n}else{seg=[y];segLen=n}
     if(spoke&&(sil>.7||segLen>16000*24))cut()};
    src.connect(proc);proc.connect(ac.destination)}catch(e){stream.getTracks().forEach(t=>t.stop());set('idle','upstream_error');return rej({code:'upstream_error'})}
-  t0=Date.now();tick=setInterval(()=>{const s=Math.round((Date.now()-t0)/1000);asrStatus((asrReady?'J’écoute':'Préparation du modèle Coran…')+' · '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+(pend?' · analyse…':''))},400);set('listening');res()})},
+  all=[];t0=Date.now();tick=setInterval(()=>{const s=Math.round((Date.now()-t0)/1000);asrStatus((asrReady?'J’écoute':'Préparation du modèle Coran…')+' · '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+(pend?' · analyse…':''))},400);set('listening');res()})},
   stop(){if(st!=='listening')return Promise.resolve();clearInterval(tick);set('finishing');try{proc.disconnect();src.disconnect();stream.getTracks().forEach(t=>t.stop());ac.close()}catch(e){}
-   cut();asrStatus('Analyse de la fin de ta récitation…');return queue.then(()=>{asrStatus('');set('idle','stopped')})},
+   cut();try{onMyAudio(URL.createObjectURL(wav(all)))}catch(e){}all=[];asrStatus('Analyse de la fin de ta récitation…');return queue.then(()=>{asrStatus('');set('idle','stopped')})},
   active:()=>st!=='idle',onPartial:()=>{},onFinal:f=>{hf.push(f)},onState:f=>{hs.push(f)}}}
 function pickEngine(){dict=(ui.engine==='browser'&&wEng)?wEng:qEng||wEng}
 if(STANDALONE){dictReady=true;wEng=webDict();if(wEng)wireDict(wEng);if(navigator.mediaDevices&&window.MediaRecorder){qEng=quranEng();wireDict(qEng)}
@@ -310,13 +319,14 @@ function align(H,E){
 async function getJSON(u){const r=await fetch(u);if(!r.ok)throw new Error(u);return r.json()}
 Promise.all([getJSON('data/quran.json'),getJSON('data/audio.json').catch(()=>({}))]).then(([q,a])=>{Q=q;AUD=a;route()}).catch(()=>{app.innerHTML='<div class="load">Impossible de charger le texte du Coran. Recharge la page.</div>'});
 const ch=n=>Q[n-1];
-const hasAudio=n=>!!AUD[n];
+const hasAudio=n=>STANDALONE||!!AUD[n];
+const REMOTE=(s,v)=>`https://raw.githubusercontent.com/semarketir/quranjson/master/source/audio/${String(s).padStart(3,'0')}/${String(v).padStart(3,'0')}.mp3`;
 function words(t){return t.split(/\s+/).filter(Boolean)}
 
 /* ---------- audio ---------- */
 const player=new Audio();let pl={s:0,queue:[],qi:0,rep:0,url:null,on:false};
 function surahBuf(s){if(!audCache[s])audCache[s]=fetch('audio/'+String(s).padStart(3,'0')+'.mp3').then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).catch(e=>{delete audCache[s];throw e});return audCache[s]}
-async function verseUrl(s,v){const b=await surahBuf(s),o=AUD[s];return URL.createObjectURL(new Blob([b.slice(o[v-1],o[v])],{type:'audio/mpeg'}))}
+async function verseUrl(s,v){if(!AUD[s])return REMOTE(s,v);const b=await surahBuf(s),o=AUD[s];return URL.createObjectURL(new Blob([b.slice(o[v-1],o[v])],{type:'audio/mpeg'}))}
 function playList(s,list,rep){pl={s,queue:list,qi:0,rep:0,repN:rep||1,on:true,url:pl.url};playCur()}
 async function playCur(){const v=pl.queue[pl.qi];curVerse(v);drawPlayer();try{const u=await verseUrl(pl.s,v);if(pl.url)URL.revokeObjectURL(pl.url);pl.url=u;player.src=u;player.playbackRate=ui.speed;await player.play()}catch(e){pl.on=false;drawPlayer();toast('Lecture audio impossible ici. Touche ▶ à nouveau.')}}
 player.onended=()=>{pl.rep++;if(pl.rep<pl.repN){player.currentTime=0;player.play().catch(()=>{});drawPlayer();return}
@@ -353,7 +363,7 @@ function viewHome(){
  <div class="row"><a class="btn" href="#sourate-${last.s}">Reprendre : ${esc(lc.tl)}, verset ${last.v}</a><a class="btn ghost" href="#profils">Changer de profil</a></div></div>
  <div class="mihrab" aria-hidden="true">${mihrabSvg()}<div class="in"><div class="ar">${esc(short)}</div><small>${esc(lc.tl)} · ${last.s}:${last.v}</small></div></div>
  </div><div class="arcade" aria-hidden="true"></div></section><div class="band" aria-hidden="true"></div>
- <section class="sec" id="liste"><div class="wrap"><h2>Les 114 sourates</h2><p class="note">L’audio verset par verset (Saad al-Ghamdi) est inclus pour al-Fâtiha, le Juz ʿAmma, al-Kahf, Yâ-Sîn, ar-Rahmân, al-Wâqiʿa et al-Mulk. Le texte, la traduction et le tafsir couvrent tout le Coran.</p>
+ <section class="sec" id="liste"><div class="wrap"><h2>Les 114 sourates</h2><p class="note">${STANDALONE?'Les 114 sourates sont complètes : texte, traduction, tafsir et récitation verset par verset (Saad al-Ghamdi). La récitation se charge depuis internet, sauf pour al-Fâtiha, le Juz ʿAmma, al-Kahf, Yâ-Sîn, ar-Rahmân, al-Wâqiʿa et al-Mulk qui sont intégrées.':'L’audio verset par verset (Saad al-Ghamdi) est inclus pour al-Fâtiha, le Juz ʿAmma, al-Kahf, Yâ-Sîn, ar-Rahmân, al-Wâqiʿa et al-Mulk. Toutes les sourates ont l’audio sur ton site personnel. Le texte, la traduction et le tafsir couvrent tout le Coran.'}</p>
  <div class="tools"><input id="q" type="search" placeholder="Chercher une sourate (nom ou numéro)" value="${esc(ui.q)}" aria-label="Chercher une sourate">
  <div class="seg" role="group" aria-label="Filtre">${[['all','Toutes'],['audio','Avec audio'],['j30','Juz ʿAmma'],['go','Commencées']].map(([k,l])=>`<button data-f="${k}" aria-pressed="${ui.filter===k}">${l}</button>`).join('')}</div></div>
  <div class="grid" id="grid"></div></div></section>${footer()}`;
@@ -384,7 +394,7 @@ let S_n=0;
 function viewSurah(n){
  S_n=n;const c=ch(n),p=P(),N=c.v.length,l=(p.learn[n]||[]).length,m=(p.memo[n]||[]).length;
  if(pl.s!==n){stopAudio();pl.s=n}
- if(hasAudio(n))surahBuf(n).catch(()=>{});tjEnsure(n);
+ if(AUD[n])surahBuf(n).catch(()=>{});tjEnsure(n);
  const tabs=[['lire','Lire & écouter'],['memoriser','Mémoriser'],['reciter','Réciter']];
  app.innerHTML=`<section class="sv"><div class="wrap">
  <div class="ttl"><a class="btn ghost sm" href="#accueil">← Sourates</a><div><h1>${n}. ${esc(c.tl)}</h1><div class="meta">${esc(c.fr)} · ${c.type==='meccan'?'mecquoise':'médinoise'} · ${N} versets${hasAudio(n)?' · audio inclus':''}</div></div><div class="arname ar">${esc(c.ar)}</div></div>
@@ -473,7 +483,7 @@ function micClick(){
  if(!dict)return;
  if(rec.state!=='idle'){dict.stop().catch(()=>{});return}
  try{if(!beepAc){const AC=window.AudioContext||window.webkitAudioContext;beepAc=new AC()}beepAc.resume()}catch(e){}
- alerted=new Set();errN=0;const eb=$('#errbar');if(eb)eb.classList.remove('on');
+ if(myUrl){URL.revokeObjectURL(myUrl);myUrl=null} alerted=new Set();errN=0;const eb=$('#errbar');if(eb)eb.classList.remove('on');
  stopAudio();rec.final='';rec.partial='';rec.active=true;rec.E=buildExpected();$('#result').innerHTML='';
  document.querySelectorAll('#rv .w').forEach(w=>{w.className='w'+(ui.rmode==='hidden'?' hid':'')});
  dict.start({language:STANDALONE?'ar-SA':AR[arI]}).catch(e=>{rec.active=false;dictErr(e&&e.code)});
@@ -517,9 +527,11 @@ function finish(){
  <div class="legend" style="margin:12px 0"><span style="color:var(--teal)">juste</span><span style="color:var(--amber)">approximatif</span><span style="color:var(--red)">différent ou oublié</span></div>
  <p class="note">${newM?`${newM} verset${newM>1?'s':''} validé${newM>1?'s':''} comme mémorisé${newM>1?'s':''}. `:''}${newL?`${newL} nouveau${newL>1?'x':''} verset${newL>1?'s':''} appris. `:''}${ui.rmode==='hidden'?'Un verset récité texte masqué avec au moins 85 % de mots justes est compté comme mémorisé.':'Texte visible : la récitation compte pour l’apprentissage. Masque le texte pour valider la mémorisation.'} Survole ou touche un mot coloré pour voir ce qui a été entendu.</p>
  ${vs.map(x=>`<div class="row" style="margin:6px 0"><span class="pill">Verset ${x.v}</span><div class="track" style="flex:1 1 140px;height:8px"><div class="fill m" style="width:${x.done?Math.round(x.score*100):0}%"></div></div><span class="note" ${x.done&&x.score===0?'style="color:var(--red);font-weight:700"':''}>${x.done?(x.score===0?'oublié':Math.round(x.score*100)+' %'):'non récité'}</span>${hasAudio(S_n)?`<button class="pill" data-play="${x.v}">▶ Écouter la bonne récitation</button>`:''}</div>`).join('')}
+ <div id="myrec"></div>
  <div class="row" style="margin-top:12px"><button class="btn sm" id="again">Recommencer</button><button class="btn ghost sm" id="reveal">Révéler tout le texte</button></div></div>
  ${P().opts.trAfter&&done.length?`<div class="panel"><h3>Traduction de ce que tu as récité</h3>${done.map(x=>`<p><b>${S_n}:${x.v}</b> ${esc(c.v[x.v-1][1])}</p>`).join('')}<p class="note">Ce qu’a entendu la reconnaissance : <span class="ar" style="font-size:20px">${esc((rec.final).trim())}</span></p></div>`:''}`;
  document.querySelectorAll('#result [data-play]').forEach(b=>b.onclick=()=>playList(S_n,[+b.dataset.play],1));
+ drawMyRec();
  $('#again').onclick=()=>route();$('#reveal').onclick=()=>document.querySelectorAll('#rv .w.hid,#rv .w.todo').forEach(w=>w.classList.remove('hid','todo'));
  $('#result').scrollIntoView({behavior:'smooth',block:'start'});
 }
