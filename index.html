@@ -319,8 +319,16 @@ function align(H,E){
 async function getJSON(u){const r=await fetch(u);if(!r.ok)throw new Error(u);return r.json()}
 Promise.all([getJSON('data/quran.json'),getJSON('data/audio.json').catch(()=>({}))]).then(([q,a])=>{Q=q;AUD=a;route()}).catch(()=>{app.innerHTML='<div class="load">Impossible de charger le texte du Coran. Recharge la page.</div>'});
 const ch=n=>Q[n-1];
-const hasAudio=n=>STANDALONE||!!AUD[n];
-const REMOTE=(s,v)=>`https://raw.githubusercontent.com/semarketir/quranjson/master/source/audio/${String(s).padStart(3,'0')}/${String(v).padStart(3,'0')}.mp3`;
+const P3=n=>String(n).padStart(3,'0');
+const RECS=[{id:'ghamdi',name:'Saad al-Ghamdi'},
+ {id:'dosari',name:'Yasser ad-Dossari',url:(s,v)=>`https://everyayah.com/data/Yasser_Ad-Dussary_128kbps/${P3(s)}${P3(v)}.mp3`},
+ {id:'turki',name:'Badr at-Turki',server:'https://cdn.mp3quran.net/audio/badr-turki/r1/',read:254},
+ {id:'humaid',name:'Ahmad Talib ibn Humaid (Médine)',server:'https://cdn.mp3quran.net/audio/ahmad-humaid/r1/',read:137,missing:[9,14,16,17,23,24,33]}];
+const REC=()=>STANDALONE&&RECS.find(r=>r.id===ui.reciter)||RECS[0];
+const hasAudio=n=>{const r=REC();if(r.id!=='ghamdi')return !(r.missing||[]).includes(n);return STANDALONE||!!AUD[n]};
+const REMOTE=(s,v)=>`https://raw.githubusercontent.com/semarketir/quranjson/master/source/audio/${P3(s)}/${P3(v)}.mp3`;
+const timCache={};
+function timings(r,s){const k=r.read+'-'+s;if(!timCache[k])timCache[k]=fetch(`https://mp3quran.net/api/v3/ayat_timing?surah=${s}&read=${r.read}`).then(x=>{if(!x.ok)throw 0;return x.json()}).then(a=>{const m={};a.forEach(t=>{m[t.ayah]=[t.start_time/1000,t.end_time/1000]});return m}).catch(e=>{delete timCache[k];throw e});return timCache[k]}
 function words(t){return t.split(/\s+/).filter(Boolean)}
 
 /* ---------- audio ---------- */
@@ -328,11 +336,19 @@ const player=new Audio();let pl={s:0,queue:[],qi:0,rep:0,url:null,on:false};
 function surahBuf(s){if(!audCache[s])audCache[s]=fetch('audio/'+String(s).padStart(3,'0')+'.mp3').then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).catch(e=>{delete audCache[s];throw e});return audCache[s]}
 async function verseUrl(s,v){if(!AUD[s])return REMOTE(s,v);const b=await surahBuf(s),o=AUD[s];return URL.createObjectURL(new Blob([b.slice(o[v-1],o[v])],{type:'audio/mpeg'}))}
 function playList(s,list,rep){pl={s,queue:list,qi:0,rep:0,repN:rep||1,on:true,url:pl.url};playCur()}
-async function playCur(){const v=pl.queue[pl.qi];curVerse(v);drawPlayer();try{const u=await verseUrl(pl.s,v);if(pl.url)URL.revokeObjectURL(pl.url);pl.url=u;player.src=u;player.playbackRate=ui.speed;await player.play()}catch(e){pl.on=false;drawPlayer();toast('Lecture audio impossible ici. Touche ▶ à nouveau.')}}
-player.onended=()=>{pl.rep++;if(pl.rep<pl.repN){player.currentTime=0;player.play().catch(()=>{});drawPlayer();return}
+let segEnd=0;
+player.ontimeupdate=()=>{if(segEnd&&player.currentTime>=segEnd){segEnd=0;player.pause();verseDone()}};
+async function playCur(){const v=pl.queue[pl.qi];curVerse(v);drawPlayer();const r=REC();segEnd=0;
+ if(r.server){try{const src=r.server+P3(pl.s)+'.mp3';let t=null;try{t=(await timings(r,pl.s))[v]}catch(e){}
+  if(!player.src.endsWith(src)){player.src=src}player.playbackRate=ui.speed;
+  if(t){pl.seg=t;const pp=player.play();if(player.readyState<1)await new Promise(r=>player.addEventListener('loadedmetadata',r,{once:true}));player.currentTime=t[0];await pp;segEnd=t[1]}else{pl.seg=null;toast('Minutage des versets indisponible pour ce récitateur : lecture de la sourate entière.');pl.queue=[v];player.currentTime=0;await player.play()}}
+  catch(e){pl.on=false;drawPlayer();toast('Lecture audio impossible. Touche ▶ à nouveau.')}return}
+ try{const u=r.url?r.url(pl.s,v):await verseUrl(pl.s,v);if(pl.url)URL.revokeObjectURL(pl.url);pl.url=u;player.src=u;player.playbackRate=ui.speed;await player.play()}catch(e){pl.on=false;drawPlayer();toast('Lecture audio impossible ici. Touche ▶ à nouveau.')}}
+player.onended=()=>{segEnd=0;verseDone()};
+function verseDone(){pl.rep++;if(pl.rep<pl.repN){if(pl.seg&&REC().server){player.currentTime=pl.seg[0];player.play().then(()=>{segEnd=pl.seg[1]}).catch(()=>{})}else{player.currentTime=0;player.play().catch(()=>{})}drawPlayer();return}
  const v=pl.queue[pl.qi];if(curView==='sourate'&&ui.mode==='memoriser'&&mark('learn',pl.s,v)){save();refreshMarks(v)}
- pl.rep=0;pl.qi++;if(pl.qi>=pl.queue.length){if(ui.loop&&curView==='sourate'&&ui.mode==='memoriser')pl.qi=0;else{pl.on=false;drawPlayer();curVerse(0);return}}playCur()};
-function stopAudio(){player.pause();pl.on=false;drawPlayer();curVerse(0)}
+ pl.rep=0;pl.qi++;if(pl.qi>=pl.queue.length){if(ui.loop&&curView==='sourate'&&ui.mode==='memoriser')pl.qi=0;else{pl.on=false;drawPlayer();curVerse(0);return}}playCur()}
+function stopAudio(){player.pause();segEnd=0;pl.on=false;drawPlayer();curVerse(0)}
 function curVerse(v){document.querySelectorAll('.vs.cur').forEach(e=>e.classList.remove('cur'));if(!v)return;const e=document.getElementById('v'+v);if(e){e.classList.add('cur');e.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})}const p=P();p.last={s:pl.s,v};save()}
 
 /* ---------- routing ---------- */
@@ -406,9 +422,9 @@ function viewSurah(n){
 }
 function sw(id,label,on){return`<label class="sw"><input type="checkbox" id="${id}" ${on?'checked':''}>${label}</label>`}
 function optBind(){const p=P();[['o-fr','fr'],['o-taf','tafsir'],['o-tr','trAfter'],['o-tj','tj']].forEach(([id,k])=>{const e=document.getElementById(id);if(e)e.onchange=()=>{p.opts[k]=e.checked;save();route()}})}
-function playerBar(){return hasAudio(S_n)?`<div class="player"><div class="wrap"><button class="btn sm" id="pp"></button><span class="now" id="now"></span><label class="f">Vitesse <select id="spd">${[.75,1,1.25].map(v=>`<option value="${v}" ${ui.speed==v?'selected':''}>${v}×</option>`).join('')}</select></label></div></div>`:''}
-function drawPlayer(){const b=$('#pp');if(!b)return;b.textContent=pl.on?'❚❚ Pause':'▶ Écouter';const v=pl.queue[pl.qi];$('#now').textContent=pl.on&&v?`Verset ${v}${pl.repN>1?` · répétition ${pl.rep+1}/${pl.repN}`:''}`:'Récitation : Saad al-Ghamdi'}
-function bindPlayer(getList,rep){const b=$('#pp');if(!b)return;b.onclick=()=>{if(pl.on){player.pause();pl.on=false;drawPlayer()}else if(player.src&&pl.queue.length&&player.currentTime>0&&!player.ended){pl.on=true;player.play().catch(()=>{});drawPlayer()}else playList(S_n,getList(),rep())};$('#spd').onchange=e=>{ui.speed=+e.target.value;player.playbackRate=ui.speed;saveUi()};drawPlayer()}
+function playerBar(){return hasAudio(S_n)||STANDALONE?`<div class="player"><div class="wrap"><button class="btn sm" id="pp"></button><span class="now" id="now"></span>${STANDALONE?`<label class="f">Récitateur <select id="rcs">${RECS.map(r=>`<option value="${r.id}" ${REC().id===r.id?'selected':''}>${esc(r.name)}</option>`).join('')}</select></label>`:''}<label class="f">Vitesse <select id="spd">${[.75,1,1.25].map(v=>`<option value="${v}" ${ui.speed==v?'selected':''}>${v}×</option>`).join('')}</select></label></div></div>`:''}
+function drawPlayer(){const b=$('#pp');if(!b)return;if(!hasAudio(S_n)){b.disabled=true;b.textContent='▶ Écouter';$('#now').textContent='Sourate non disponible chez ce récitateur';return}b.disabled=false;b.textContent=pl.on?'❚❚ Pause':'▶ Écouter';const v=pl.queue[pl.qi];$('#now').textContent=pl.on&&v?`Verset ${v}${pl.repN>1?` · répétition ${pl.rep+1}/${pl.repN}`:''}`:'Récitation : '+REC().name}
+function bindPlayer(getList,rep){const b=$('#pp');if(!b)return;b.onclick=()=>{if(pl.on){player.pause();pl.on=false;drawPlayer()}else if(player.src&&pl.queue.length&&player.currentTime>0&&!player.ended){pl.on=true;player.play().catch(()=>{});drawPlayer()}else playList(S_n,getList(),rep())};$('#spd').onchange=e=>{ui.speed=+e.target.value;player.playbackRate=ui.speed;saveUi()};const rc=$('#rcs');if(rc)rc.onchange=()=>{ui.reciter=rc.value;saveUi();stopAudio();player.removeAttribute('src');route()};drawPlayer()}
 const basm=n=>n!==1&&n!==9?`<div class="basm ar">بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ</div>`:'';
 function marksHtml(v){const p=P();return`<button class="pill" data-k="learn" data-v="${v}" aria-pressed="${has(p,'learn',S_n,v)}">✓ Appris</button><button class="pill m" data-k="memo" data-v="${v}" aria-pressed="${has(p,'memo',S_n,v)}">★ Mémorisé</button>`}
 function refreshMarks(v){document.querySelectorAll(`.pill[data-v="${v}"]`).forEach(b=>b.setAttribute('aria-pressed',has(P(),b.dataset.k,S_n,v)))}
