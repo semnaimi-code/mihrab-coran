@@ -129,6 +129,7 @@ select{min-height:40px;padding:6px 10px;border-radius:10px;border:1.5px solid va
 .w.bad{color:var(--red);background:color-mix(in srgb,var(--red) 14%,transparent)}
 .w.miss{color:var(--red);text-decoration:line-through;opacity:.8;background:color-mix(in srgb,var(--red) 10%,transparent)}
 .w.todo{opacity:.35}
+.w .lx{color:var(--red);text-decoration:underline wavy;text-underline-offset:6px;background:color-mix(in srgb,var(--red) 22%,transparent);border-radius:4px}
 .t0{color:#9b9488}.t1{color:#9b9488}.t2{color:#9b9488}.t3{color:#c99700}.t4{color:#e07000}.t5{color:#d2401a}.t6{color:#b0102a}.t7{color:#0a8ea0}.t8{color:#2e9a3f}.t9{color:#3f9a5a}.t10{color:#5aa86a}.t11{color:#1f8048}.t12{color:#8f8a80}.t13{color:#2f9068}.t14{color:#178a8a}.t15{color:#7350c0}.t16{color:#5060c0}
 .w.hid *{color:transparent!important}
 .tjl{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:14px}.tjl span::before{content:"";display:inline-block;width:11px;height:11px;border-radius:50%;background:currentColor;margin-inline-end:6px;vertical-align:-1px}.tjl span b{color:var(--ink);font-weight:600}
@@ -493,7 +494,14 @@ function alertErr(msg,v){errN++;const b=$('#errbar');if(!b)return;b.innerHTML=`<
 function checkErrors(r){let last=-1;r.lab.forEach((l,k)=>{if(l==='ok'||l==='near')last=k});const byV={};rec.E.forEach((e,k)=>{(byV[e.v]||(byV[e.v]=[])).push(k)});
  for(const v in byV){const ks=byV[v];if(ks[ks.length-1]<last&&ks.every(k=>r.lab[k]==='miss')&&!alerted.has('v'+v)){alerted.add('v'+v);ks.forEach(k=>alerted.add(k));alertErr(`Verset ${v} oublié`,+v)}}
  r.lab.forEach((l,k)=>{if(k<last&&(l==='miss'||l==='bad')&&!alerted.has(k)){alerted.add(k);const e=rec.E[k],w=words(ch(S_n).v[e.v-1][0])[e.i];alertErr(l==='miss'?`Mot oublié, verset ${e.v} : ${w}`:`Erreur, verset ${e.v} : ${w}`+(r.heard[k]?` (entendu : ${r.heard[k]})`:''),e.v)}})}
-function paint(r,live){rec.E.forEach((e,k)=>{const el=document.querySelector(`[data-w="${e.v}-${e.i}"]`);if(!el)return;const l=r.lab[k];
+function letterHtml(orig,heard){const ch=[...orig],map=[];let ns='';ch.forEach((c,i)=>{const n=norm(c);if(n){map.push(i);ns+=n}});const hs=heard||'';
+ const m=ns.length,n=hs.length,D=[];for(let i=0;i<=m;i++){D.push(new Array(n+1).fill(0));D[i][0]=i}for(let j=0;j<=n;j++)D[0][j]=j;
+ for(let i=1;i<=m;i++)for(let j=1;j<=n;j++)D[i][j]=Math.min(D[i-1][j]+1,D[i][j-1]+1,D[i-1][j-1]+(ns[i-1]===hs[j-1]?0:1));
+ const bad=new Set();let i=m,j=n;while(i>0){if(j>0&&D[i][j]===D[i-1][j-1]+(ns[i-1]===hs[j-1]?0:1)){if(ns[i-1]!==hs[j-1])bad.add(i-1);i--;j--}else if(D[i][j]===D[i-1][j]+1){bad.add(i-1);i--}else j--}
+ const badC=new Set([...bad].map(x=>map[x]));let out='',cur=null,buf='';
+ const flush=()=>{if(buf)out+=cur?`<span class="lx">${esc(buf)}</span>`:esc(buf);buf=''};
+ ch.forEach((c,idx)=>{const isB=badC.has(idx)||(!norm(c)&&cur&&idx>0);const st=badC.has(idx)?true:(norm(c)?false:cur);if(st!==cur){flush();cur=st}buf+=c});flush();return out}
+function paint(r,live){rec.E.forEach((e,k)=>{const el=document.querySelector(`[data-w="${e.v}-${e.i}"]`);if(!el)return;const l=r.lab[k];if(!el.dataset.t)el.dataset.t=el.textContent;if((l==='bad'||l==='near')&&r.heard[k])el.innerHTML=letterHtml(el.dataset.t,r.heard[k]);else if(el.children.length)el.textContent=el.dataset.t;
  if(l==='todo'){el.className='w'+(ui.rmode==='hidden'?' hid':'')+(live?'':' todo')}else el.className='w '+l;
  el.title=r.heard[k]?'Entendu : '+r.heard[k]:l==='miss'?'Mot oublié':''})}
 function finish(){
