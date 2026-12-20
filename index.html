@@ -178,6 +178,18 @@ summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:
 .colors button[aria-pressed=true]{border-color:var(--ink)}
 .foot{padding:28px 0 40px;color:var(--mute);font-size:14px;border-top:1px solid var(--line);margin-top:30px}
 .foot a{color:inherit}
+.lsn{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:center;padding:clamp(24px,4vw,44px) 0}
+.lsn .big{font-size:clamp(44px,9vw,84px);color:#d9b56a;line-height:1.6;margin-bottom:12px}
+.ctl{display:flex;align-items:center;gap:14px;margin:18px 0}
+.ctl button{border:0;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.1);color:var(--onfield);width:56px;height:56px;font-size:20px}
+.ctl .pl{width:84px;height:84px;background:var(--gold);color:#1d1712;font-size:30px}
+.seek{width:100%;accent-color:#d9b56a;height:28px}
+.times{display:flex;justify-content:space-between;font-size:14px;opacity:.8}
+.slist{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:8px}
+.slist button{display:flex;align-items:center;gap:10px;text-align:start;padding:10px 12px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);min-height:52px}
+.slist button[aria-current=true]{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold)}
+.slist .ar{margin-inline-start:auto;font-size:20px}
+@media(max-width:760px){.lsn{grid-template-columns:1fr;text-align:center}.ctl{justify-content:center}}
 .load{padding:80px 0;text-align:center;color:var(--mute)}
 @media(max-width:760px){
  .hero .wrap{grid-template-columns:1fr}
@@ -193,6 +205,7 @@ summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:
  <nav class="nav" aria-label="Navigation">
   <a href="#accueil" data-r="accueil">Accueil</a>
   <a href="#sourates" data-r="sourates"><span>Sourates</span><b aria-hidden="true" style="display:none"></b></a>
+  <a href="#ecoute" data-r="ecoute"><span>Écoute</span></a>
   <a href="#profils" data-r="profils"><span>Profils</span></a>
  </nav>
  <a class="chip" id="pchip" href="#profils"></a>
@@ -320,6 +333,7 @@ async function getJSON(u){const r=await fetch(u);if(!r.ok)throw new Error(u);ret
 Promise.all([getJSON('data/quran.json'),getJSON('data/audio.json').catch(()=>({}))]).then(([q,a])=>{Q=q;AUD=a;route()}).catch(()=>{app.innerHTML='<div class="load">Impossible de charger le texte du Coran. Recharge la page.</div>'});
 const ch=n=>Q[n-1];
 const P3=n=>String(n).padStart(3,'0');
+const FULL={ghamdi:'https://cdn.mp3quran.net/audio/saad-ghamdi/r1/',dosari:'https://cdn.mp3quran.net/audio/yasser-dosari/r1/',turki:'https://cdn.mp3quran.net/audio/badr-turki/r1/',humaid:'https://cdn.mp3quran.net/audio/ahmad-humaid/r1/'};
 const RECS=[{id:'ghamdi',name:'Saad al-Ghamdi'},
  {id:'dosari',name:'Yasser ad-Dossari',url:(s,v)=>`https://everyayah.com/data/Yasser_Ad-Dussary_128kbps/${P3(s)}${P3(v)}.mp3`},
  {id:'turki',name:'Badr at-Turki',server:'https://cdn.mp3quran.net/audio/badr-turki/r1/',read:254},
@@ -338,7 +352,7 @@ async function verseUrl(s,v){if(!AUD[s])return REMOTE(s,v);const b=await surahBu
 function playList(s,list,rep){pl={s,queue:list,qi:0,rep:0,repN:rep||1,on:true,url:pl.url};playCur()}
 let segEnd=0;
 player.ontimeupdate=()=>{if(segEnd&&player.currentTime>=segEnd){segEnd=0;player.pause();verseDone()}};
-async function playCur(){const v=pl.queue[pl.qi];curVerse(v);drawPlayer();const r=REC();segEnd=0;
+async function playCur(){lp.pause();const v=pl.queue[pl.qi];curVerse(v);drawPlayer();const r=REC();segEnd=0;
  if(r.server){try{const src=r.server+P3(pl.s)+'.mp3';let t=null;try{t=(await timings(r,pl.s))[v]}catch(e){}
   if(!player.src.endsWith(src)){player.src=src}player.playbackRate=ui.speed;
   if(t){pl.seg=t;const pp=player.play();if(player.readyState<1)await new Promise(r=>player.addEventListener('loadedmetadata',r,{once:true}));player.currentTime=t[0];await pp;segEnd=t[1]}else{pl.seg=null;toast('Minutage des versets indisponible pour ce récitateur : lecture de la sourate entière.');pl.queue=[v];player.currentTime=0;await player.play()}}
@@ -359,6 +373,7 @@ function route(){
  let m;
  if((m=h.match(/^sourate-(\d+)$/))&&+m[1]>=1&&+m[1]<=114){curView='sourate';viewSurah(+m[1])}
  else if(h==='profils'){curView='profils';viewProfiles()}
+ else if(h==='ecoute'){curView='ecoute';viewListen()}
  else if(h==='sourates'){curView='accueil';viewHome();const e=$('#liste');if(e)e.scrollIntoView()}
  else{curView='accueil';viewHome()}
  document.querySelectorAll('.nav a').forEach(a=>a.toggleAttribute('aria-current',a.dataset.r===(curView==='sourate'?'sourates':h||'accueil')));
@@ -599,6 +614,42 @@ function viewProfiles(){
   else if(a==='del'){if(b.dataset.c){S.profiles=S.profiles.filter(x=>x!==p);if(S.active===p.id)S.active=S.profiles[0].id;save();route()}else{b.dataset.c=1;b.textContent=`Confirmer la suppression de ${p.name}`;b.style.color='var(--red)'}}});
 }
 
+
+/* ---------- écoute continue ---------- */
+const lp=new Audio();lp.preload='auto';let lpUrl=null,lpOn=false;
+const lsnHas=n=>STANDALONE?!(REC().missing||[]).includes(n):!!AUD[n];
+async function lsnLoad(n,play){const r=REC();ui.lsurah=n;saveUi();if(lpUrl&&lpUrl.startsWith('blob:'))URL.revokeObjectURL(lpUrl);
+ if(STANDALONE)lpUrl=FULL[r.id]+P3(n)+'.mp3';else{const b=await surahBuf(n);lpUrl=URL.createObjectURL(new Blob([b],{type:'audio/mpeg'}))}
+ lp.src=lpUrl;lp.playbackRate=ui.speed||1;mediaMeta(n);lsnDraw();if(play){try{await lp.play()}catch(e){toast('Touche ▶ pour lancer la lecture.')}}}
+function lsnNext(d){let n=(ui.lsurah||1);for(let k=0;k<114;k++){n+=d;if(n>114)n=1;if(n<1)n=114;if(lsnHas(n))return n}return ui.lsurah||1}
+function mediaMeta(n){if(!('mediaSession' in navigator))return;const c=ch(n);try{navigator.mediaSession.metadata=new MediaMetadata({title:`${n}. ${c.tl} – ${c.ar}`,artist:REC().name,album:'Mihrab · Coran'})}catch(e){}}
+if('mediaSession' in navigator){const ms=navigator.mediaSession;const H=(a,f)=>{try{ms.setActionHandler(a,f)}catch(e){}};
+ H('play',()=>lp.play());H('pause',()=>lp.pause());H('nexttrack',()=>lsnLoad(lsnNext(1),true));H('previoustrack',()=>{if(lp.currentTime>5)lp.currentTime=0;else lsnLoad(lsnNext(-1),true)});
+ H('seekto',e=>{if(e.seekTime!=null)lp.currentTime=e.seekTime});H('seekbackward',()=>lp.currentTime=Math.max(0,lp.currentTime-10));H('seekforward',()=>lp.currentTime+=10)}
+lp.onplay=()=>{lpOn=true;player.pause();pl.on=false;lsnDraw()};lp.onpause=()=>{lpOn=false;lsnDraw()};
+lp.onended=()=>{if(ui.lrep){lp.currentTime=0;lp.play();return}if(ui.lauto!==false){lsnLoad(lsnNext(1),true)}else{lpOn=false;lsnDraw()}};
+const fmt=t=>isFinite(t)?Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'):'–';
+lp.ontimeupdate=()=>{const s=$('#lseek');if(s&&!s.dataset.drag){s.max=lp.duration||0;s.value=lp.currentTime}const t=$('#ltime');if(t)t.innerHTML=`<span>${fmt(lp.currentTime)}</span><span>${fmt(lp.duration)}</span>`};
+function lsnDraw(){const n=ui.lsurah||1,c=ch(n),b=$('#lpp');if(!b)return;b.textContent=lpOn?'❚❚':'▶';b.setAttribute('aria-label',lpOn?'Pause':'Lecture');
+ $('#lname').textContent=c.ar;$('#lsub').textContent=`${n}. ${c.tl} · ${c.fr} · ${c.v.length} versets`;document.querySelectorAll('[data-ls]').forEach(x=>x.setAttribute('aria-current',+x.dataset.ls===n))}
+function viewListen(){
+ if(!ui.lsurah)ui.lsurah=(P().last&&P().last.s)||1;const list=Q.filter(c=>lsnHas(c.n));
+ app.innerHTML=`<section class="hero"><div class="wrap" style="display:block"><div class="lsn">
+ <div><h1>Écoute</h1><p>Lance une sourate et laisse-la tourner, même écran verrouillé. Les commandes apparaissent aussi sur l’écran de verrouillage et dans la voiture (Bluetooth / CarPlay).</p>
+ <div class="ctl"><button id="lprev" aria-label="Sourate précédente">⏮</button><button class="pl" id="lpp" aria-label="Lecture">▶</button><button id="lnext" aria-label="Sourate suivante">⏭</button></div>
+ <input type="range" class="seek" id="lseek" min="0" max="0" step="1" value="0" aria-label="Position"><div class="times" id="ltime"><span>0:00</span><span>–</span></div>
+ <div class="row" style="margin-top:14px">${STANDALONE?`<label class="f">Récitateur <select id="lrc">${RECS.map(r=>`<option value="${r.id}" ${REC().id===r.id?'selected':''}>${esc(r.name)}</option>`).join('')}</select></label>`:''}
+ ${sw('l-auto','Enchaîner la sourate suivante',ui.lauto!==false)}${sw('l-rep','Répéter la sourate',!!ui.lrep)}</div></div>
+ <div><div class="big ar" id="lname"></div><div id="lsub" style="opacity:.85"></div></div></div></div><div class="arcade" aria-hidden="true"></div></section><div class="band" aria-hidden="true"></div>
+ <section class="sec"><div class="wrap"><h2>Choisir une sourate</h2>${STANDALONE?'':'<p class="note">Ici, seules les sourates dont l’audio est intégré sont proposées. Ton site personnel propose les 114 sourates.</p>'}
+ <div class="slist" style="margin-top:14px">${list.map(c=>`<button data-ls="${c.n}"><span class="num">${c.n}</span><span>${esc(c.tl)}</span><span class="ar">${esc(c.ar)}</span></button>`).join('')}</div></div></section>${footer()}`;
+ $('#lpp').onclick=()=>{if(lpOn){lp.pause();return}if(lp.src&&lp.src===lpUrl&&+ui.lsurah===+lp.dataset.n){lp.play().catch(()=>{})}else{lp.dataset.n=ui.lsurah;lsnLoad(ui.lsurah,true)}};
+ $('#lnext').onclick=()=>{const n=lsnNext(1);lp.dataset.n=n;lsnLoad(n,true)};$('#lprev').onclick=()=>{const n=lsnNext(-1);lp.dataset.n=n;lsnLoad(n,true)};
+ document.querySelectorAll('[data-ls]').forEach(b=>b.onclick=()=>{const n=+b.dataset.ls;lp.dataset.n=n;lsnLoad(n,true);scrollTo({top:0,behavior:'smooth'})});
+ const sk=$('#lseek');sk.oninput=()=>{sk.dataset.drag=1};sk.onchange=()=>{lp.currentTime=+sk.value;delete sk.dataset.drag};
+ $('#l-auto').onchange=e=>{ui.lauto=e.target.checked;saveUi()};$('#l-rep').onchange=e=>{ui.lrep=e.target.checked;saveUi()};
+ const rc=$('#lrc');if(rc)rc.onchange=()=>{ui.reciter=rc.value;saveUi();const was=lpOn;lp.pause();lpUrl=null;lp.removeAttribute('src');if(!lsnHas(ui.lsurah))ui.lsurah=lsnNext(1);if(was){lp.dataset.n=ui.lsurah;lsnLoad(ui.lsurah,true)}else viewListen()};
+ lsnDraw();lp.ontimeupdate()}
 /* ---------- toast ---------- */
 let toastT=0;function toast(m){let t=$('#toast');if(!t){t=document.createElement('div');t.id='toast';t.setAttribute('role','status');t.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:60;max-width:min(92vw,520px);padding:12px 18px;border-radius:14px;background:#16120f;color:#f7efe0;border:1px solid #d9b56a;box-shadow:0 8px 30px rgba(0,0,0,.3)';document.body.appendChild(t)}t.textContent=m;t.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>t.style.display='none',6000)}
 }
