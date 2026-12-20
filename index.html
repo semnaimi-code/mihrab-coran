@@ -418,7 +418,7 @@ function mihrabSvg(){return`<svg viewBox="0 0 400 500" preserveAspectRatio="xMid
 <line x1="200" y1="68" x2="200" y2="120" stroke="#e2b45c" stroke-width="1.5"/>
 <path d="M188 120h24l-4 8 6 10-14 16-14-16 6-10z" fill="#e2b45c"/><circle cx="200" cy="140" r="16" fill="#ffd27a" opacity=".25"/>
 <path d="M30 470h340" stroke="#e2b45c" stroke-width="1.5" opacity=".6"/></svg>`}
-function footer(){return`<footer class="foot"><div class="wrap">Texte uthmani et traduction française (Hamidullah, via quranenc / quran-json) · Tafsir Ibn Kathir anglais (abrégé, Darussalam) et arabe, via quran.com / tafsir_api · Récitation : Saad al-Ghamdi (versebyversequran). La correction automatique repère les mots oubliés ou différents, pas les règles de tajwid.</div></footer>`}
+function footer(){return`<footer class="foot"><div class="wrap">Texte uthmani et traduction française (Hamidullah, via quranenc / quran-json) · Tafsir : al-Mukhtasar en français (Markaz Tafsîr, via QuranEnc), Ibn Kathir anglais (abrégé, Darussalam) et arabe, via quran.com / tafsir_api · Récitation : Saad al-Ghamdi (versebyversequran). La correction automatique repère les mots oubliés ou différents, pas les règles de tajwid.</div></footer>`}
 
 /* ---------- surah ---------- */
 let S_n=0;
@@ -446,7 +446,7 @@ function refreshMarks(v){document.querySelectorAll(`.pill[data-v="${v}"]`).forEa
 function bindVerseActs(){document.querySelectorAll('.pill[data-k]').forEach(b=>b.onclick=()=>{const v=+b.dataset.v,k=b.dataset.k,on=!has(P(),k,S_n,v);setMark(P(),k,S_n,v,on);if(k==='memo'&&on)setMark(P(),'learn',S_n,v,true);save();refreshMarks(v)});
  document.querySelectorAll('[data-play]').forEach(b=>b.onclick=()=>playList(S_n,[+b.dataset.play],1));
  document.querySelectorAll('[data-taf]').forEach(b=>b.onclick=()=>openTafsir(S_n,+b.dataset.taf))}
-function verseActs(v){const o=P().opts;return`<div class="act">${hasAudio(S_n)?`<button class="pill" data-play="${v}">▶ Écouter</button>`:''}${o.tafsir?`<button class="pill" data-taf="${v}">Tafsir Ibn Kathir</button>`:''}${marksHtml(v)}</div>`}
+function verseActs(v){const o=P().opts;return`<div class="act">${hasAudio(S_n)?`<button class="pill" data-play="${v}">▶ Écouter</button>`:''}${o.tafsir?`<button class="pill" data-taf="${v}">Tafsir</button>`:''}${marksHtml(v)}</div>`}
 const TJ={},tjLoad={};const TJN=["Hamzat al-wasl (non prononcée)", "Lam solaire (non prononcée)", "Lettre muette", "Madd naturel, 2 temps", "Madd jaïz / ʿarid, 2, 4 ou 6 temps", "Madd wajib muttasil, 4 ou 5 temps", "Madd lazim, 6 temps", "Qalqala (rebond)", "Ghunna (nasalisation)", "Ikhfa (dissimulation)", "Ikhfa shafawi", "Idgham avec ghunna", "Idgham sans ghunna", "Idgham shafawi", "Iqlab (noun → mim)", "Idgham mutajanisayn", "Idgham mutaqaribayn"];
 const tjOn=()=>P().opts.tj!==false;
 function tjHtml(s,v){const g=TJ[s]&&TJ[s][v-1];return g?g.map(([t,r])=>r<0?esc(t):`<span class="t${r}">${esc(t)}</span>`).join(''):null}
@@ -454,7 +454,7 @@ function tjEnsure(n){if(!tjOn()||TJ[n]||tjLoad[n])return;tjLoad[n]=getJSON('data
 const tjLegend=()=>tjOn()?`<details class="panel"><summary>Légende des couleurs du tajwid</summary><div class="tjl">${TJN.map((n,i)=>i===1||i===2?'':`<span class="t${i}"><b>${i===0?'Lettres non prononcées (hamzat al-wasl, lam solaire, lettre muette)':n}</b></span>`).join('')}</div><p class="note">Couleurs d’après le texte tajwid de quran.com (lecture continue, riwaya Hafs). Elles indiquent les règles à appliquer ; l’application ne vérifie pas encore si tu les appliques.</p></details>`:'';
 function modeRead(){
  const c=ch(S_n),o=P().opts;
- $('#body').innerHTML=`<div class="opts">${sw('o-fr','Traduction française',o.fr)}${sw('o-taf','Tafsir Ibn Kathir',o.tafsir)}${sw('o-tj','Couleurs du tajwid',tjOn())}<button class="btn ghost sm" id="allM">Marquer toute la sourate comme mémorisée</button></div>${tjLegend()}${basm(S_n)}
+ $('#body').innerHTML=`<div class="opts">${sw('o-fr','Traduction française',o.fr)}${sw('o-taf','Tafsir (explication)',o.tafsir)}${sw('o-tj','Couleurs du tajwid',tjOn())}<button class="btn ghost sm" id="allM">Marquer toute la sourate comme mémorisée</button></div>${tjLegend()}${basm(S_n)}
  <div class="verses">${c.v.map(([a,f],i)=>`<div class="vs" id="v${i+1}"><div class="art ar">${(tjOn()&&tjHtml(S_n,i+1))||esc(a)}<span class="vnum">${i+1}</span></div>${o.fr?`<div class="fr">${i+1}. ${esc(f)}</div>`:''}${verseActs(i+1)}</div>`).join('')}</div>${playerBar()}`;
  optBind();bindVerseActs();bindPlayer(()=>c.v.map((_,i)=>i+1),()=>1);
  $('#allM').onclick=e=>{const b=e.target;if(b.dataset.c){c.v.forEach((_,i)=>{setMark(P(),'memo',S_n,i+1,true);setMark(P(),'learn',S_n,i+1,true)});save();route()}else{b.dataset.c=1;b.textContent='Confirmer : tout marquer mémorisé'}};
@@ -575,14 +575,14 @@ $('#shX').onclick=closeSheet;sheet.onclick=e=>{if(e.target===sheet)closeSheet()}
 async function tafsir(lang,s){const k=lang+s;if(!tafCache[k])tafCache[k]=getJSON(`data/tafsir/${lang}/${s}.json`).catch(e=>{delete tafCache[k];throw e});return tafCache[k]}
 const paras=t=>t.split(/\n+/).filter(x=>x.trim()).map(x=>`<p>${esc(x)}</p>`).join('');
 async function openTafsir(s,v,lang){
- const p=P();lang=lang||p.opts.tafLang||'en';p.opts.tafLang=lang;save();
- openSheet(`Tafsir Ibn Kathir · ${s}:${v}`,'<p class="note">Chargement…</p>');
+ const p=P();lang=lang||p.opts.tafLang2||'fr';p.opts.tafLang2=lang;save();
+ openSheet(`${lang==='fr'?'Explication (al-Mukhtasar)':'Tafsir Ibn Kathir'} · ${s}:${v}`,'<p class="note">Chargement…</p>');
  let g;try{g=(await tafsir(lang,s)).find(x=>x[0]<=v&&v<=x[1])}catch(e){$('#shB').innerHTML='<p>Impossible de charger le tafsir.</p>';return}
  if(!g){$('#shB').innerHTML='<p>Pas de commentaire pour ce verset.</p>';return}
  const rng=g[0]===g[1]?`verset ${g[0]}`:`versets ${g[0]} à ${g[1]}`;const key='mihrab.tfr.'+s+'.'+g[0];let fr=null;try{fr=localStorage.getItem(key)}catch(e){}
- $('#shB').innerHTML=`<div class="seg" role="group" aria-label="Langue">${[['en','Anglais (abrégé)'],['ar','Arabe (original)']].map(([k,l])=>`<button data-tl="${k}" aria-pressed="${lang===k}">${l}</button>`).join('')}</div>
+ $('#shB').innerHTML=`<div class="seg" role="group" aria-label="Langue">${[['fr','Français · al-Mukhtasar'],['en','Ibn Kathir · anglais'],['ar','Ibn Kathir · arabe']].map(([k,l])=>`<button data-tl="${k}" aria-pressed="${lang===k}">${l}</button>`).join('')}</div>
  <p class="ar" style="margin-top:16px">${esc(ch(s).v[v-1][0])}</p><p class="note">${esc(ch(s).v[v-1][1])}</p>
- <p class="note">Ibn Kathir commente ici les ${rng} ensemble. Il n’existe pas de version française libre de ce tafsir : tu as le texte arabe original et la version anglaise abrégée (Darussalam).${sample&&lang==='en'?' Le bouton ci-dessous le fait traduire en français par Claude : c’est une traduction automatique, à vérifier pour les points importants.':''}</p>
+ <p class="note">${lang==='fr'?`<b>Al-Mukhtasar fî tafsîr al-Qur’ân</b> (« L’exégèse abrégée »), rédigé par le Centre de l’exégèse (Markaz Tafsîr, Riyad) et traduit en français ; diffusé librement par QuranEnc. Ce commentaire porte sur : ${rng}.`:`Ibn Kathir commente ici ensemble : ${rng}. Sa traduction française imprimée est protégée par le droit d’auteur : tu as ici le texte arabe original et la version anglaise abrégée (Darussalam).`}${sample&&lang==='en'?' Le bouton ci-dessous le fait traduire en français par Claude : c’est une traduction automatique, à vérifier pour les points importants.':''}</p>
  ${sample&&lang==='en'?`<div class="row" style="margin:10px 0 16px"><button class="btn sm" id="tfr">${fr?'Afficher la traduction française':'Traduire en français (IA)'}</button></div><div id="tfrOut"></div>`:''}
  <div id="tbody" class="${lang==='ar'?'ar':''}">${paras(g[2])}</div>`;
  document.querySelectorAll('[data-tl]').forEach(b=>b.onclick=()=>openTafsir(s,v,b.dataset.tl));
