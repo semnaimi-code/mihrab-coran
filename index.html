@@ -199,6 +199,15 @@ summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:
  .sv .ttl{grid-template-columns:1fr;text-align:center}
  .nav a span{display:none}
 }
+.lect .art{font-size:clamp(32px,6vw,46px);line-height:2.2;text-align:center}
+.lect .art .w{cursor:pointer;border-radius:8px;padding:0 3px}
+.lect .art .w.play{box-shadow:0 0 0 2px var(--gold)}
+.lnav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0}
+.prof{border-radius:18px;padding:16px 18px;margin:14px 0;background:color-mix(in srgb,var(--gold) 10%,var(--card,#fff));border:1px solid var(--line)}
+.prof h3{margin:0 0 10px}
+.fix{display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.fix .ar{font-size:30px}.fix .row{gap:6px}
+.lx{text-decoration:underline wavy var(--red);text-underline-offset:6px}
 </style>
 </head>
 <body>
@@ -271,7 +280,7 @@ function webDict(){const SR=window.SpeechRecognition||window.webkitSpeechRecogni
   myRec.start()})},
   stop(){want=false;myRec.stop();if(r&&st!=='idle'){set('finishing');return new Promise(res=>{const f=hs.push(e=>{if(e.state==='idle')res()});r.stop()})}return Promise.resolve()},
   active:()=>st!=='idle',onPartial:f=>{hp.push(f)},onFinal:f=>{hf.push(f)},onState:f=>{hs.push(f)}}}
-function wireDict(d){d.onPartial(e=>{rec.partial=e.text;liveSoon()});d.onFinal(e=>{rec.final+=e.text;rec.partial='';liveSoon()});d.onState(e=>{rec.state=e.state;if(e.state==='idle'){if(e.reason&&!['stopped','viewer_stopped','hidden'].includes(e.reason))dictErr(e.reason);if(rec.active)finish()}drawMic()})}
+function wireDict(d){d.onPartial(e=>{if(lect.on){lect.partial=e.text;lectLive();return}rec.partial=e.text;liveSoon()});d.onFinal(e=>{if(lect.on){lect.final+=e.text;lect.partial='';lectLive();return}rec.final+=e.text;rec.partial='';liveSoon()});d.onState(e=>{rec.state=e.state;if(lect.on||lect.wait){if(e.state==='idle'){if(e.reason&&!['stopped','viewer_stopped','hidden'].includes(e.reason))dictErr(e.reason);lectFinish()}drawLMic();return}if(e.state==='idle'){if(e.reason&&!['stopped','viewer_stopped','hidden'].includes(e.reason))dictErr(e.reason);if(rec.active)finish()}drawMic()})}
 const STANDALONE=!cl||!cl.use;
 const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const PWA=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
@@ -428,14 +437,14 @@ function viewSurah(n){
  S_n=n;const c=ch(n),p=P(),N=c.v.length,l=(p.learn[n]||[]).length,m=(p.memo[n]||[]).length;
  if(pl.s!==n){stopAudio();pl.s=n}
  if(AUD[n])surahBuf(n).catch(()=>{});tjEnsure(n);
- const tabs=[['lire','Lire & écouter'],['memoriser','Mémoriser'],['reciter','Réciter']];
+ const tabs=[['lire','Lire & écouter'],['lecture','Lecture guidée'],['memoriser','Mémoriser'],['reciter','Réciter']];
  app.innerHTML=`<section class="sv"><div class="wrap">
  <div class="ttl"><a class="btn ghost sm" href="#accueil">← Sourates</a><div><h1>${n}. ${esc(c.tl)}</h1><div class="meta">${esc(c.fr)} · ${c.type==='meccan'?'mecquoise':'médinoise'} · ${N} versets${hasAudio(n)?' · audio inclus':''}</div></div><div class="arname ar">${esc(c.ar)}</div></div>
  <div class="bars" style="margin:18px 0 14px">${barH('Appris',l,N)}${barH('Mémorisé',m,N,'m')}</div>
  <div class="archtabs" role="tablist">${tabs.map(([k,t])=>`<button role="tab" data-m="${k}" aria-selected="${ui.mode===k}">${t}</button>`).join('')}</div>
  </div></section><div class="band" aria-hidden="true"></div><div class="wrap" id="body"></div>${footer()}`;
- document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{if(rec.active&&dict)dict.stop().catch(()=>{});ui.mode=b.dataset.m;saveUi();stopAudio();route()});
- ({lire:modeRead,memoriser:modeMemo,reciter:modeRecite})[ui.mode]();
+ document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{if((rec.active||lect.on)&&dict)dict.stop().catch(()=>{});lect.on=false;ui.mode=b.dataset.m;saveUi();stopAudio();route()});
+ (({lire:modeRead,lecture:modeLect,memoriser:modeMemo,reciter:modeRecite})[ui.mode]||modeRead)();
 }
 function sw(id,label,on){return`<label class="sw"><input type="checkbox" id="${id}" ${on?'checked':''}>${label}</label>`}
 function optBind(){const p=P();[['o-fr','fr'],['o-taf','tafsir'],['o-tr','trAfter'],['o-tj','tj']].forEach(([id,k])=>{const e=document.getElementById(id);if(e)e.onchange=()=>{p.opts[k]=e.checked;save();route()}})}
@@ -489,6 +498,66 @@ function modeMemo(){
 }
 
 /* ---------- recitation ---------- */
+
+/* ---------- lecture guidée ---------- */
+let lect={on:false,wait:false,v:1,final:'',partial:'',done:false};
+const WBW=(s,v,k)=>`https://audio.qurancdn.com/wbw/${P3(s)}_${P3(v)}_${P3(k)}.mp3`;
+const wordAud=new Audio();
+function lectWords(v){const out=[];let k=0;words(ch(S_n).v[v-1][0]).forEach((t,i)=>{if(!isMark(t)){k++;out.push({t,i,k,n:norm(t)})}});return out}
+function sayWord(v,k,t){return new Promise(res=>{const done=()=>{wordAud.onended=wordAud.onerror=null;res()};
+ const tts=()=>{try{if(!window.speechSynthesis)return done();const u=new SpeechSynthesisUtterance(t.replace(/[ۖ-ۭ]/g,''));u.lang='ar-SA';u.rate=.7;u.onend=u.onerror=done;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){done()}};
+ if(!STANDALONE)return tts();
+ stopAudio();wordAud.onended=done;wordAud.onerror=tts;wordAud.src=WBW(S_n,v,k);wordAud.playbackRate=ui.lslow?.75:1;wordAud.play().catch(tts)})}
+async function sayWords(list){for(const w of list){const el=document.querySelector(`#lv [data-k="${w.k}"]`);if(el)el.classList.add('play');await sayWord(lect.v,w.k,w.t);if(el)el.classList.remove('play');await new Promise(r=>setTimeout(r,450))}}
+function modeLect(){
+ const c=ch(S_n),N=c.v.length,o=P().opts;if(lect.s!==S_n){lect.s=S_n;lect.v=1}if(lect.v>N)lect.v=1;lect.done=false;
+ const v=lect.v,W=lectWords(v),can=!!dict&&!dictOff;
+ $('#body').innerHTML=`<div class="lect">
+ <p class="note" style="margin-top:14px">Lis le verset à voix haute, comme devant un professeur. À la fin, je te reprends sur les mots mal lus et une voix te les répète. <b>Touche n’importe quel mot</b> pour l’entendre.</p>
+ <div class="opts">${sw('o-ls','Voix plus lente',ui.lslow)}${sw('o-la','Répéter les mots à corriger automatiquement',ui.lauto2!==false)}${sw('o-fr','Traduction',o.fr)}</div>
+ <div class="lnav"><button class="btn ghost sm" id="lp" ${v<=1?'disabled':''}>← Précédent</button><b>Verset ${v} / ${N}</b><button class="btn ghost sm" id="ln" ${v>=N?'disabled':''}>Suivant →</button></div>
+ ${v===1?basm(S_n):''}
+ <div class="vs"><div class="art ar" id="lv">${words(c.v[v-1][0]).map((t,i)=>{if(isMark(t))return esc(t);const w=W.find(x=>x.i===i);return`<span class="w" data-k="${w.k}">${esc(t)}</span>`}).join(' ')}<span class="vnum">${v}</span></div>${o.fr?`<div class="fr">${esc(c.v[v-1][1])}</div>`:''}</div>
+ <div class="row" style="justify-content:center;margin:6px 0">${hasAudio(S_n)?`<button class="btn ghost sm" id="lpv">▶ Écouter le verset entier</button>`:''}</div>
+ ${can?`<div class="mic"><button id="lmic"></button><div class="heard ar" id="heard"></div><p class="note">Appuie, lis le verset, puis appuie à nouveau.${dict===qEng&&qEng?' La première fois, le modèle de reconnaissance (environ 95 Mo) se télécharge.':''}</p></div>`
+  :`<div class="msg"><b>Le micro n’est pas disponible ici.</b> Ouvre l’appli depuis ton site pour que je puisse t’écouter. Tu peux quand même toucher chaque mot pour l’entendre.</div>`}
+ <div id="lres"></div></div>`;
+ $('#o-ls').onchange=e=>{ui.lslow=e.target.checked;saveUi()};$('#o-la').onchange=e=>{ui.lauto2=e.target.checked;saveUi()};optBind();
+ const go=d=>{lect.v=v+d;stopAudio();route();window.scrollTo({top:0,behavior:'smooth'})};
+ $('#lp').onclick=()=>go(-1);$('#ln').onclick=()=>go(1);
+ const pv=$('#lpv');if(pv)pv.onclick=()=>playList(S_n,[v],1);
+ document.querySelectorAll('#lv [data-k]').forEach(el=>el.onclick=()=>{if(lect.on)return;const w=W.find(x=>x.k===+el.dataset.k);sayWords([w])});
+ if(can){$('#lmic').onclick=lectMic;drawLMic()}
+}
+function drawLMic(){const b=$('#lmic');if(!b)return;const on=rec.state!=='idle';b.classList.toggle('on',on);
+ b.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>${rec.state==='starting'?'Ouverture…':rec.state==='finishing'?'J’analyse…':on?'J’écoute…<br>Terminer':'Lire<br>ce verset'}`}
+function lectMic(){if(!dict)return;if(rec.state!=='idle'){dict.stop().catch(()=>{});return}
+ if(myUrl){URL.revokeObjectURL(myUrl);myUrl=null}stopAudio();try{speechSynthesis&&speechSynthesis.cancel()}catch(e){}wordAud.pause();
+ lect.final='';lect.partial='';lect.on=true;lect.wait=true;lect.done=false;$('#lres').innerHTML='';
+ document.querySelectorAll('#lv .w').forEach(w=>{w.className='w';if(w.dataset.t)w.textContent=w.dataset.t});
+ dict.start({language:STANDALONE?'ar-SA':AR[arI]}).catch(e=>{lect.on=lect.wait=false;dictErr(e&&e.code);drawLMic()})}
+function lectLive(){const h=$('#heard');if(h)h.textContent=(lect.final+' '+lect.partial).trim().split(/\s+/).slice(-12).join(' ')}
+function lectFinish(){if(lect.done||!lect.on)return;lect.done=true;lect.on=false;lect.wait=false;drawLMic();
+ const W=lectWords(lect.v),H=(lect.final+' '+lect.partial).split(/\s+/).map(norm).filter(Boolean),box=$('#lres');if(!box)return;
+ if(!H.length){box.innerHTML='<div class="prof"><h3>Je n’ai rien entendu</h3><p>Rapproche-toi du micro et lis un peu plus fort, puis réessaie.</p></div>';return}
+ const r=align(H,W.map(w=>w.n)),fix=[];
+ W.forEach((w,j)=>{const el=document.querySelector(`#lv [data-k="${w.k}"]`),l=r.lab[j]==='todo'?'miss':r.lab[j];if(!el)return;if(!el.dataset.t)el.dataset.t=el.textContent;
+  el.className='w '+l;if((l==='bad'||l==='near')&&r.heard[j])el.innerHTML=letterHtml(el.dataset.t,r.heard[j]);if(l!=='ok')fix.push({...w,l,h:r.heard[j]})});
+ const ok=W.length-fix.length,sc=Math.round(ok/W.length*100);
+ if(!fix.length){mark('learn',S_n,lect.v);save()}
+ const lbl={near:'Presque : écoute bien la prononciation',bad:'Mal prononcé',miss:'Mot sauté ou pas entendu'};
+ box.innerHTML=`<div class="prof">${fix.length?`<h3>Le professeur te reprend : ${fix.length} mot${fix.length>1?'s':''} à revoir</h3>
+  <p class="note">${ok} mots sur ${W.length} bien lus. Les lettres soulignées sont celles qui posent problème. Écoute le mot, répète-le à voix haute, puis relis le verset.</p>
+  ${fix.map((f,x)=>`<div class="fix"><div><div class="ar">${f.h&&f.l!=='miss'?letterHtml(f.t,f.h):esc(f.t)}</div><div class="note">${lbl[f.l]}${f.h&&f.l!=='miss'?` · j’ai entendu « <bdi lang="ar" style="font-family:'Amiri Quran',serif">${esc(f.h)}</bdi> »`:''}</div></div><div class="row"><button class="btn sm" data-fx="${x}">▶ Écouter</button></div></div>`).join('')}
+  `:`<h3>Bravo, lecture correcte ✓</h3><p class="note">Tous les mots ont été reconnus. Le verset est compté comme appris.</p>`}
+  ${myUrl?`<div style="margin-top:10px"><div class="note">Ta lecture :</div><audio controls src="${myUrl}" style="width:100%"></audio></div>`:''}
+  <div class="row" style="margin-top:12px"><button class="btn ${fix.length?'':'ghost'}" id="lagain">↻ Relire ce verset</button>${lect.v<ch(S_n).v.length?`<button class="btn ${fix.length?'ghost':''}" id="lnext">Verset suivant →</button>`:''}${fix.length>1?`<button class="btn ghost sm" id="lall">▶ Écouter tous les mots à corriger</button>`:''}</div>
+  <p class="note" style="margin-top:10px">Je reconnais les mots et les lettres, mais pas encore les finesses du tajwid (durées, nasalisation). Une lecture « correcte » ici veut dire que les bons mots ont été lus.</p></div>`;
+ box.querySelectorAll('[data-fx]').forEach(b=>b.onclick=()=>sayWords([fix[+b.dataset.fx]]));
+ $('#lagain').onclick=lectMic;const nx=$('#lnext');if(nx)nx.onclick=()=>{lect.v++;route();window.scrollTo({top:0,behavior:'smooth'})};const la=$('#lall');if(la)la.onclick=()=>sayWords(fix);
+ box.scrollIntoView({behavior:'smooth',block:'nearest'});
+ if(fix.length&&ui.lauto2!==false)setTimeout(()=>sayWords(fix.slice(0,5)),400)}
+
 let rec={active:false,final:'',partial:'',state:'idle',E:[],res:null};
 let liveT=0;
 function buildExpected(){const c=ch(S_n),E=[];rlist().forEach(v=>words(c.v[v-1][0]).forEach((t,i)=>{const n=norm(t);if(n)E.push({v,i,n})}));return E}
