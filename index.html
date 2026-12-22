@@ -213,6 +213,7 @@ summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:
 .lbar button svg{width:22px;height:22px}.lbar button.on{animation:pulse 1.4s infinite}
 .lbar .heard{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:20px;color:var(--onfield)}
 .lect .w{cursor:pointer;border-radius:8px;padding:0 2px}.lect .w.next{box-shadow:0 0 0 2px var(--gold)}
+.acc{margin-top:20px;display:grid;gap:10px;max-width:560px}.acc input{padding:12px 14px;border-radius:12px;border:1px solid var(--line);font:inherit;background:#fff}
 </style>
 </head>
 <body>
@@ -245,6 +246,7 @@ function loadS(){try{return JSON.parse(localStorage.getItem(KEY))||blank()}catch
 let S=loadS();
 function newProfile(name,color){return{id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name,color,learn:{},memo:{},last:null,opts:{fr:true,tafsir:true,trAfter:true,tafLang:'en'}}}
 if(!S.profiles.length){const p=newProfile('Moi',COLORS[0]);S.profiles.push(p);S.active=p.id}
+setTimeout(()=>fbInit(),0);
 const P=()=>S.profiles.find(p=>p.id===S.active)||S.profiles[0];
 let ui={mode:'lire',filter:'all',q:'',hide:'first',rep:3,loop:false,speed:1,rmode:'hidden'};
 try{Object.assign(ui,JSON.parse(localStorage.getItem('mihrab.ui'))||{})}catch(e){}
@@ -390,6 +392,7 @@ function route(){
  if((m=h.match(/^sourate-(\d+)$/))&&+m[1]>=1&&+m[1]<=114){curView='sourate';viewSurah(+m[1])}
  else if(h==='profils'){curView='profils';viewProfiles()}
  else if(h==='ecoute'){curView='ecoute';viewListen()}
+ else if(h==='confidentialite'){curView='conf';viewPrivacy()}
  else if(h==='sourates'){curView='accueil';viewHome();const e=$('#liste');if(e)e.scrollIntoView()}
  else{curView='accueil';viewHome()}
  document.querySelectorAll('.nav a').forEach(a=>a.toggleAttribute('aria-current',a.dataset.r===(curView==='sourate'?'sourates':h||'accueil')));
@@ -434,7 +437,7 @@ function mihrabSvg(){return`<svg viewBox="0 0 400 500" preserveAspectRatio="xMid
 <line x1="200" y1="68" x2="200" y2="120" stroke="#e2b45c" stroke-width="1.5"/>
 <path d="M188 120h24l-4 8 6 10-14 16-14-16 6-10z" fill="#e2b45c"/><circle cx="200" cy="140" r="16" fill="#ffd27a" opacity=".25"/>
 <path d="M30 470h340" stroke="#e2b45c" stroke-width="1.5" opacity=".6"/></svg>`}
-function footer(){return`<footer class="foot"><div class="wrap">Texte uthmani et traduction française (Hamidullah, via quranenc / quran-json) · Tafsir : al-Mukhtasar en français (Markaz Tafsîr, via QuranEnc), Ibn Kathir anglais (abrégé, Darussalam) et arabe, via quran.com / tafsir_api · Récitation : Saad al-Ghamdi (versebyversequran). La correction automatique repère les mots oubliés ou différents, pas les règles de tajwid.</div></footer>`}
+function footer(){return`<footer class="foot"><div class="wrap">Texte uthmani et traduction française (Hamidullah, via quranenc / quran-json) · Tafsir : al-Mukhtasar en français (Markaz Tafsîr, via QuranEnc), Ibn Kathir anglais (abrégé, Darussalam) et arabe, via quran.com / tafsir_api · Récitation : Saad al-Ghamdi (versebyversequran). La correction automatique repère les mots oubliés ou différents, pas les règles de tajwid. · <a href="#confidentialite">Confidentialité</a></div></footer>`}
 
 /* ---------- surah ---------- */
 let S_n=0;
@@ -702,12 +705,13 @@ async function openTafsir(s,v,lang){
 let newColor=COLORS[1];
 function viewProfiles(){
  const jt=J30TOT();
- app.innerHTML=`<section class="sec"><div class="wrap"><h2>Profils</h2><p class="note">Chaque profil garde sa propre progression, ses options et sa dernière position. Les données sont enregistrées dans ce navigateur${dref?' et synchronisées avec ton compte':''}.</p>
+ app.innerHTML=`<section class="sec"><div class="wrap"><h2>Profils</h2><p class="note">Chaque profil garde sa propre progression, ses options et sa dernière position. Les données sont enregistrées dans ce navigateur${dref?' et synchronisées avec ton compte':''}.</p>${accountCard()}
  <div class="pgrid" style="margin-top:20px">${S.profiles.map(p=>{const L=count(p,'learn'),M=count(p,'memo');return`<div class="card ${p.id===S.active?'act':''}" data-p="${p.id}"><div class="hd"><span class="dot av" style="background:${esc(p.color)}">${esc(p.name.slice(0,1).toUpperCase())}</span><h3>${esc(p.name)}</h3>${p.id===S.active?'<span class="tag au">actif</span>':`<button class="btn sm" data-a="use">Choisir</button>`}</div>
  ${barH('Appris',L,TOTAL)}${barH('Mémorisé',M,TOTAL,'m')}${barH('Juz ʿAmma mémorisé',count(p,'memo',inJ),jt,'m')}
  <div class="row"><button class="btn ghost sm" data-a="ren">Renommer</button>${S.profiles.length>1?'<button class="btn ghost sm" data-a="del">Supprimer</button>':''}</div></div>`}).join('')}
  <form class="card addf" id="addf"><h3>Nouveau profil</h3><input type="text" id="pname" maxlength="30" placeholder="Prénom, par exemple Yanis" aria-label="Nom du profil" required>
  <div class="colors">${COLORS.map(c=>`<button type="button" data-c="${c}" style="background:${c}" aria-label="Couleur" aria-pressed="${c===newColor}"></button>`).join('')}</div><button class="btn" type="submit">Créer le profil</button></form></div></div></section>${footer()}`;
+ accountBind();
  $('#addf').onsubmit=e=>{e.preventDefault();const n=$('#pname').value.trim();if(!n)return;const p=newProfile(n,newColor);S.profiles.push(p);S.active=p.id;save();route()};
  document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{newColor=b.dataset.c;document.querySelectorAll('[data-c]').forEach(x=>x.setAttribute('aria-pressed',x===b))});
  document.querySelectorAll('.card[data-p] [data-a]').forEach(b=>b.onclick=()=>{const card=b.closest('[data-p]'),p=S.profiles.find(x=>x.id===card.dataset.p),a=b.dataset.a;
@@ -716,6 +720,46 @@ function viewProfiles(){
   else if(a==='del'){if(b.dataset.c){S.profiles=S.profiles.filter(x=>x!==p);if(S.active===p.id)S.active=S.profiles[0].id;save();route()}else{b.dataset.c=1;b.textContent=`Confirmer la suppression de ${p.name}`;b.style.color='var(--red)'}}});
 }
 
+
+
+/* ---------- comptes (Firebase, site seulement) ---------- */
+let fb=null,fbUser=null,fbReady=false;
+function mergeS(L,R){const out=JSON.parse(JSON.stringify(R));out.profiles=out.profiles||[];const empty=p=>!Object.keys(p.learn||{}).length&&!Object.keys(p.memo||{}).length;
+ (L.profiles||[]).forEach(lp=>{const rp=out.profiles.find(x=>x.id===lp.id);
+  if(rp){['learn','memo'].forEach(k=>{rp[k]=rp[k]||{};for(const s in lp[k]||{}){const a=rp[k][s]||(rp[k][s]=[]);lp[k][s].forEach(v=>{if(!a.includes(v))a.push(v)})}})}
+  else if(!empty(lp)||!out.profiles.length)out.profiles.push(lp)});
+ if(!out.profiles.find(p=>p.id===out.active))out.active=(out.profiles[0]||{}).id;return out}
+async function fbInit(){if(!STANDALONE)return;let cfg=null;try{cfg=(await import('./firebase-config.js')).default}catch(e){}if(!cfg||!cfg.apiKey)return;
+ try{const B='https://www.gstatic.com/firebasejs/11.10.0/';const[A,AU,FS]=await Promise.all([import(B+'firebase-app.js'),import(B+'firebase-auth.js'),import(B+'firebase-firestore.js')]);
+  const app=A.initializeApp(cfg),auth=AU.getAuth(app),db=FS.getFirestore(app);fb={AU,FS,auth,db};
+  AU.onAuthStateChanged(auth,async u=>{fbUser=u;dref=null;fbReady=true;
+   if(u){const ref=FS.doc(db,'users',u.uid);try{const snap=await FS.getDoc(ref);const r=snap.exists()?snap.data():null;
+     if(r&&r.state){const rs=JSON.parse(r.state);if(rs&&rs.profiles&&rs.profiles.length)S=mergeS(S,rs)}
+     dref={set:d=>FS.setDoc(ref,{state:JSON.stringify(d),updated:d.updated,email:u.email||''})};save()}catch(e){console.error(e);toast('Impossible de récupérer ta progression en ligne pour le moment.')}}
+   if(curView==='profils'||curView==='accueil')route();else drawChip()})}catch(e){console.error(e)}}
+const FBERR={'auth/invalid-email':'Adresse e-mail invalide.','auth/missing-password':'Entre un mot de passe.','auth/weak-password':'Mot de passe trop court (6 caractères minimum).','auth/email-already-in-use':'Un compte existe déjà avec cette adresse : utilise « Se connecter ».','auth/invalid-credential':'E-mail ou mot de passe incorrect.','auth/wrong-password':'E-mail ou mot de passe incorrect.','auth/user-not-found':'Aucun compte avec cette adresse.','auth/too-many-requests':'Trop d’essais. Réessaie dans quelques minutes.','auth/network-request-failed':'Pas de connexion internet.'};
+function accountCard(){if(!fb)return'';
+ if(fbUser)return`<div class="card acc"><h3>Mon compte</h3><p>Connecté avec <b>${esc(fbUser.email||'')}</b>. Tous tes profils et ta progression sont sauvegardés en ligne et se retrouvent sur tes autres appareils.</p><div class="row"><button class="btn ghost sm" id="fbOut">Se déconnecter</button><button class="btn ghost sm" id="fbDel">Supprimer mon compte</button></div></div>`;
+ return`<form class="card acc" id="fbF"><h3>Sauvegarder ma progression en ligne</h3><p class="note">Crée un compte gratuit avec ton e-mail pour retrouver tes profils sur un autre téléphone. Sans compte, tout reste seulement sur cet appareil.</p>
+ <input type="email" id="fbE" autocomplete="email" placeholder="Adresse e-mail" aria-label="Adresse e-mail" required>
+ <input type="password" id="fbP" autocomplete="current-password" placeholder="Mot de passe (6 caractères minimum)" aria-label="Mot de passe" required minlength="6">
+ <div class="row"><button class="btn" type="submit" data-k="in">Se connecter</button><button class="btn ghost" type="submit" data-k="up">Créer un compte</button><button class="btn ghost sm" type="button" id="fbR">Mot de passe oublié</button></div>
+ <p class="note" id="fbM" role="status"></p><p class="note"><a href="#confidentialite">Confidentialité</a></p></form>`}
+function accountBind(){if(!fb)return;const{AU,auth}=fb;const msg=t=>{const m=$('#fbM');if(m)m.textContent=t};const err=e=>msg(FBERR[e&&e.code]||'Erreur : '+((e&&e.code)||'inconnue'));
+ const o=$('#fbOut');if(o)o.onclick=async()=>{await AU.signOut(auth);dref=null;S=blank();const p=newProfile('Moi',COLORS[0]);S.profiles.push(p);S.active=p.id;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}route()};
+ const d=$('#fbDel');if(d)d.onclick=async()=>{if(!d.dataset.c){d.dataset.c=1;d.textContent='Confirmer : supprimer le compte et la sauvegarde en ligne';d.style.color='var(--red)';return}
+  try{await fb.FS.deleteDoc(fb.FS.doc(fb.db,'users',fbUser.uid));await AU.deleteUser(fbUser);dref=null;toast('Compte supprimé. Ta progression reste sur cet appareil.');route()}catch(e){toast(e&&e.code==='auth/requires-recent-login'?'Pour des raisons de sécurité, déconnecte-toi, reconnecte-toi, puis recommence.':'Suppression impossible pour le moment.')}};
+ const f=$('#fbF');if(!f)return;let kind='in';f.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{kind=b.dataset.k});
+ f.onsubmit=async e=>{e.preventDefault();const em=$('#fbE').value.trim(),pw=$('#fbP').value;msg(kind==='up'?'Création du compte…':'Connexion…');
+  try{if(kind==='up')await AU.createUserWithEmailAndPassword(auth,em,pw);else await AU.signInWithEmailAndPassword(auth,em,pw)}catch(x){err(x)}};
+ $('#fbR').onclick=async()=>{const em=$('#fbE').value.trim();if(!em)return msg('Entre d’abord ton adresse e-mail.');try{auth.languageCode='fr';await AU.sendPasswordResetEmail(auth,em);msg('E-mail envoyé : suis le lien pour choisir un nouveau mot de passe.')}catch(x){err(x)}}}
+function viewPrivacy(){app.innerHTML=`<section class="sec"><div class="wrap" style="max-width:720px"><h2>Confidentialité</h2>
+ <p>Mihrab est une application gratuite, sans publicité et sans suivi.</p>
+ <p><b>Sans compte</b>, tes profils et ta progression restent uniquement dans ce navigateur, sur ton appareil.</p>
+ <p><b>Avec un compte</b>, nous enregistrons ton adresse e-mail et une copie de tes profils et de ta progression (versets appris et mémorisés, options) chez Google Firebase, en Europe. Ces données servent seulement à te les rendre sur tes autres appareils. Elles ne sont ni vendues, ni partagées.</p>
+ <p><b>Ta voix</b> n’est jamais envoyée sur internet avec le modèle Coran : la reconnaissance se fait sur ton téléphone. Avec le moteur « navigateur », c’est le service vocal de ton navigateur qui l’analyse.</p>
+ <p>Tu peux supprimer ton compte et ta sauvegarde à tout moment depuis la page Profils.</p>
+ <p><a class="btn ghost sm" href="#profils">← Profils</a></p></div></section>${footer()}`}
 
 /* ---------- écoute continue ---------- */
 const lp=new Audio();lp.preload='auto';let lpUrl=null,lpOn=false;
