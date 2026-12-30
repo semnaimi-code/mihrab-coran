@@ -19,3 +19,7 @@ Liste de chapitres `{n, th, fr, ar, v}` ; `n` commence à 1001. Chaque invocatio
 `a` fichier audio, `h` consigne, `q` passage du Coran, `o` mots facultatifs, `t` traduction de l'application,
 `i` l'audio lit aussi la consigne, `m` audio du matin, `r` référence arabe, `c` recueils, `d` degré.
 La progression est enregistrée par numéro d'ordre : n'ajouter une invocation qu'à la **fin** d'un chapitre.
+
+## Correcteur au micro (mesuré le 30/12/2026)
+Sur 47 à 48 enregistrements d'invocations (Hamad ad-Duraihim), le modèle entraîné sur le Coran reconnaît 77 % des mots, le modèle arabe général Whisper « base » 94 %, et 96 % en tenant compte des mots collés ou coupés. L'application utilise donc le second pour les invocations.
+Un petit mot isolé (3 lettres ou moins) mal reconnu est signalé en orange sans arrêter la lecture. Non mesuré : une voix d'apprenant, un iPhone réel, les voyelles courtes.
