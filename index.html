@@ -197,7 +197,10 @@ summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:
  .hero .wrap{grid-template-columns:1fr}
  .mihrab{max-width:300px;order:-1;margin-bottom:-10px}
  .sv .ttl{grid-template-columns:1fr;text-align:center}
- .nav a span{display:none}
+ .top .wrap{padding-top:6px;padding-bottom:2px;row-gap:0}
+ .nav{order:3;width:100%;overflow-x:auto;justify-content:space-between;scrollbar-width:none}
+ .nav a{padding:8px 9px;font-size:14px;white-space:nowrap}
+ .errbar{top:122px}.vs{scroll-margin-top:130px}
 }
 .lect .art{font-size:clamp(32px,6vw,46px);line-height:2.2;text-align:center}
 .lect .art .w{cursor:pointer;border-radius:8px;padding:0 3px}
@@ -214,6 +217,14 @@ summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:
 .lbar .heard{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:20px;color:var(--onfield)}
 .lect .w{cursor:pointer;border-radius:8px;padding:0 2px}.lect .w.next{box-shadow:0 0 0 2px var(--gold)}
 .acc{margin-top:20px;display:grid;gap:10px;max-width:560px}.acc input{padding:12px 14px;border-radius:12px;border:1px solid var(--line);font:inherit;background:#fff}
+.invh{margin:26px 0 12px;font-size:22px}
+.invm{display:grid;gap:6px;font-size:14px;color:var(--mute);max-width:75ch}
+.invm .do{justify-self:start;font-weight:700;color:var(--goldt);background:color-mix(in srgb,var(--gold) 14%,var(--card));border-radius:10px;padding:4px 12px}
+.invm summary{min-height:36px;font-weight:600}.invm details .ar{font-size:18px;line-height:1.9;text-align:right}
+.tile.inv{border-radius:18px;padding:16px;align-content:space-between}
+.tile.inv .arn{margin:0;font-size:20px;line-height:1.7;text-align:right;color:var(--goldt)}
+.w.opt{opacity:.55}
+.hcta{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
 </style>
 </head>
 <body>
@@ -221,7 +232,8 @@ summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:
  <a class="brand" href="#accueil"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 30V16C4 9 10 5 16 2c6 3 12 7 12 14v14" fill="none" stroke="#e2b45c" stroke-width="2.2"/><path d="M10 30V18c0-4 3-7 6-9 3 2 6 5 6 9v12" fill="none" stroke="#e2b45c" stroke-width="1.6"/><circle cx="16" cy="20" r="2" fill="#e2b45c"/></svg>Mihrab</a>
  <nav class="nav" aria-label="Navigation">
   <a href="#accueil" data-r="accueil">Accueil</a>
-  <a href="#sourates" data-r="sourates"><span>Sourates</span><b aria-hidden="true" style="display:none"></b></a>
+  <a href="#sourates" data-r="sourates"><span>Sourates</span></a>
+  <a href="#invocations" data-r="invocations"><span>Invocations</span></a>
   <a href="#ecoute" data-r="ecoute"><span>Écoute</span></a>
   <a href="#profils" data-r="profils"><span>Profils</span></a>
  </nav>
@@ -236,7 +248,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const app=$('#app');
 const TOTAL=6236, JUZ30=[78,114];
 const COLORS=['#7b2232','#0f7676','#b8841f','#3b5ba8','#8a4fa3','#c4581b'];
-let Q=null,AUD={};
+let Q=null,AUD={},INV=[],INVM={},INVTOT=0;
 const tafCache={},audCache={};
 
 /* ---------- state ---------- */
@@ -255,7 +267,9 @@ function save(){S.updated=Date.now();try{localStorage.setItem(KEY,JSON.stringify
 const has=(p,k,s,v)=>(p[k][s]||[]).includes(v);
 function setMark(p,k,s,v,on){const a=p[k][s]||(p[k][s]=[]);const i=a.indexOf(v);if(on&&i<0)a.push(v);if(!on&&i>=0)a.splice(i,1);if(!a.length)delete p[k][s]}
 function mark(k,s,v){const p=P();if(!has(p,k,s,v)){setMark(p,k,s,v,true);if(k==='memo')setMark(p,'learn',s,v,true);return true}return false}
-const count=(p,k,f)=>Object.entries(p[k]).reduce((n,[s,a])=>n+(!f||f(+s)?a.length:0),0);
+// Les chapitres d'invocations sont rangés comme des « sourates » numérotées à partir de 1001 : toute la progression réutilise le même format.
+const isInv=n=>+n>1000;
+const count=(p,k,f)=>Object.entries(p[k]).reduce((n,[s,a])=>n+((f?f(+s):!isInv(s))?a.length:0),0);
 const inJ=s=>s>=JUZ30[0]&&s<=JUZ30[1];
 const J30TOT=()=>Q.filter(c=>inJ(c.n)).reduce((n,c)=>n+c.v.length,0);
 const pct=(a,b)=>b?Math.round(a/b*1000)/10:0;
@@ -288,20 +302,24 @@ function webDict(){const SR=window.SpeechRecognition||window.webkitSpeechRecogni
   stop(){want=false;myRec.stop();if(r&&st!=='idle'){set('finishing');return new Promise(res=>{const f=hs.push(e=>{if(e.state==='idle')res()});r.stop()})}return Promise.resolve()},
   active:()=>st!=='idle',onPartial:f=>{hp.push(f)},onFinal:f=>{hf.push(f)},onState:f=>{hs.push(f)}}}
 function wireDict(d){d.onPartial(e=>{if(lect.wait){lect.partial=e.text;lectLive(false);return}rec.partial=e.text;liveSoon()});d.onFinal(e=>{if(lect.wait){lect.final+=e.text;lect.partial='';lectLive(true);return}rec.final+=e.text;rec.partial='';liveSoon()});d.onState(e=>{rec.state=e.state;if(lect.on||lect.wait){if(e.state==='idle'){if(e.reason&&!['stopped','viewer_stopped','hidden'].includes(e.reason))dictErr(e.reason);lectFinish()}drawLMic();return}if(e.state==='idle'){if(e.reason&&!['stopped','viewer_stopped','hidden'].includes(e.reason))dictErr(e.reason);if(rec.active)finish()}drawMic()})}
+let invView=false;
 const STANDALONE=!cl||!cl.use;
 const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const PWA=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+// Coran : modèle entraîné sur le Coran. Invocations : modèle arabe général, nettement plus fiable sur ces textes (voir data/INVOCATIONS-SOURCES.md).
+const asrKey=()=>invView?'ar':'coran',asrName=()=>invView?'modèle arabe':'modèle Coran';
 let wEng=null,qEng=null,asrMod=null,asrReady=false;
+let asrFailT=0;function asrFail(){if(Date.now()-asrFailT<8000)return;asrFailT=Date.now();toast('Le modèle de reconnaissance n’a pas pu se charger. Vérifie ta connexion internet, puis réessaie, ou choisis « navigateur » dans Reconnaissance.')}
 function asrStatus(t){const e=$('#heard');if(e)e.textContent=t}
-function asrProg(x){if(x&&x.status==='progress'&&x.total&&/decoder|encoder/.test(x.file||''))asrStatus('Téléchargement du modèle Coran : '+Math.round(x.progress||0)+' % de '+(x.file.includes('decoder')?'la partie 2/2':'la partie 1/2'));if(x&&x.status==='ready'){asrReady=true}}
+function asrProg(x){if(x&&x.status==='progress'&&x.total&&/decoder|encoder/.test(x.file||''))asrStatus('Téléchargement du '+asrName()+' : '+Math.round(x.progress||0)+' % de '+(x.file.includes('decoder')?'la partie 2/2':'la partie 1/2'));if(x&&x.status==='ready'){asrReady=asrKey()}}
 function getAsr(){if(!asrMod)asrMod=import('./asr.js').catch(e=>{asrMod=null;throw e});return asrMod}
 async function toPcm(blob){const buf=await blob.arrayBuffer();const AC=window.AudioContext||window.webkitAudioContext;const ac=new AC();const ab=await new Promise((res,rej)=>{const r=ac.decodeAudioData(buf,res,rej);if(r&&r.then)r.then(res,rej)});ac.close&&ac.close();
  const n=Math.ceil(ab.duration*16000);const oc=new OfflineAudioContext(1,Math.max(n,1),16000);const s=oc.createBufferSource();s.buffer=ab;s.connect(oc.destination);s.start();const out=await oc.startRendering();return out.getChannelData(0)}
-function quranEng(){let all=[],hf=[],hs=[],st='idle',stream=null,ac=null,proc=null,src=null,t0=0,tick=0,seg=[],segLen=0,spoke=false,sil=0,floor=.004,queue=Promise.resolve(),pend=0;
+function quranEng(){let all=[],hf=[],hs=[],st='idle',stream=null,ac=null,proc=null,src=null,t0=0,tick=0,seg=[],segLen=0,spoke=false,sil=0,floor=.004,queue=Promise.resolve(),pend=0,gen=0;
  const set=(s,reason)=>{st=s;hs.forEach(f=>f({state:s,reason}))};
  const cut=()=>{if(!spoke||segLen<16000*.6){seg=[];segLen=0;spoke=false;return}const a=new Float32Array(segLen);let o=0;for(const b of seg){a.set(b,o);o+=b.length}seg=[];segLen=0;spoke=false;pend++;
-  queue=queue.then(async()=>{try{const m=await getAsr();const t=await m.transcribe(a,asrProg);if(t&&t.trim())hf.forEach(f=>f({text:' '+t.trim()}))}catch(e){console.error(e)}pend--})};
- return{start(){if(st==='idle'){try{const AC=window.AudioContext||window.webkitAudioContext;ac=new AC();ac.resume()}catch(e){}}return new Promise(async(res,rej)=>{if(st!=='idle')return res();set('starting');getAsr().then(m=>m.load(asrProg)).catch(()=>{});
+  const g=gen;queue=queue.then(async()=>{if(g!==gen){pend--;return}try{const m=await getAsr();const t=await m.transcribe(a,asrProg,asrKey());if(t&&t.trim())hf.forEach(f=>f({text:' '+t.trim()}))}catch(e){console.error(e);asrFail()}pend--})};
+ return{start(){if(st==='idle'){try{const AC=window.AudioContext||window.webkitAudioContext;ac=new AC();ac.resume()}catch(e){}}return new Promise(async(res,rej)=>{if(st!=='idle')return res();set('starting');getAsr().then(m=>m.load(asrProg,asrKey())).catch(()=>{});
   try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1}})}catch(e){set('idle','not_granted');return rej({code:'not_granted'})}
   try{if(ac.state!=='running')await ac.resume();src=ac.createMediaStreamSource(stream);proc=ac.createScriptProcessor(4096,1,1);
    const ratio=ac.sampleRate/16000;
@@ -310,13 +328,14 @@ function quranEng(){let all=[],hf=[],hs=[],st='idle',stream=null,ac=null,proc=nu
     const rms=Math.sqrt(s2/Math.max(n,1)),dur=n/16000;if(!spoke)floor=floor*.95+Math.min(rms,.05)*.05;const thr=Math.max(.012,floor*3);
     if(rms>thr){spoke=true;sil=0}else sil+=dur;
     all.push(y);if(spoke||segLen<16000*.3){seg.push(y);segLen+=n}else{seg=[y];segLen=n}
-    if(spoke&&(sil>.7||segLen>16000*24))cut()};
+    if(spoke&&(sil>(invView&&segLen<16000*6?1.4:.7)||segLen>16000*24))cut()};
    src.connect(proc);proc.connect(ac.destination)}catch(e){stream.getTracks().forEach(t=>t.stop());set('idle','upstream_error');return rej({code:'upstream_error'})}
-  all=[];t0=Date.now();tick=setInterval(()=>{const s=Math.round((Date.now()-t0)/1000);asrStatus((asrReady?'J’écoute':'Préparation du modèle Coran…')+' · '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+(pend?' · analyse…':''))},400);set('listening');res()})},
-  stop(){if(st!=='listening')return Promise.resolve();clearInterval(tick);set('finishing');try{proc.disconnect();src.disconnect();stream.getTracks().forEach(t=>t.stop());ac.close()}catch(e){}
-   cut();try{onMyAudio(URL.createObjectURL(wav(all)))}catch(e){}all=[];asrStatus('Analyse de la fin de ta récitation…');return queue.then(()=>{asrStatus('');set('idle','stopped')})},
+  all=[];t0=Date.now();tick=setInterval(()=>{const s=Math.round((Date.now()-t0)/1000);asrStatus((asrReady===asrKey()?'J’écoute':'Préparation du '+asrName()+'…')+' · '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+(pend?' · analyse…':''))},400);set('listening');res()})},
+  stop(o){if(st!=='listening')return Promise.resolve();if(o&&o.drop)gen++;clearInterval(tick);set('finishing');try{proc.disconnect();src.disconnect();stream.getTracks().forEach(t=>t.stop());ac.close()}catch(e){}
+   if(!(o&&o.drop))cut();try{onMyAudio(URL.createObjectURL(wav(all)))}catch(e){}all=[];asrStatus('Analyse de la fin de ta récitation…');return queue.then(()=>{asrStatus('');set('idle','stopped')})},
   active:()=>st!=='idle',onPartial:()=>{},onFinal:f=>{hf.push(f)},onState:f=>{hs.push(f)}}}
-function pickEngine(){dict=(ui.engine==='browser'&&wEng)?wEng:qEng||wEng}
+const engInv=()=>ui.engInv||(qEng?'local':'browser');
+function pickEngine(){dict=((invView?engInv():ui.engine)==='browser'&&wEng)?wEng:qEng||wEng}
 if(STANDALONE){dictReady=true;wEng=webDict();if(wEng)wireDict(wEng);if(navigator.mediaDevices&&window.MediaRecorder){qEng=quranEng();wireDict(qEng)}
  if(!ui.engine)ui.engine=(IOS||!wEng)?'coran':'browser';pickEngine();if(!dict)dictWhy='no-claude'}
 if(cl&&cl.use){
@@ -325,31 +344,47 @@ if(cl&&cl.use){
 }
 
 /* ---------- arabic normalisation & alignment ---------- */
+// La reconnaissance colle ou coupe parfois les mots (« الله من » pour « اللهم إن »). Avant de compter une erreur, on compare
+// les lettres du passage sans tenir compte des espaces : un mot dont presque toutes les lettres ont été entendues est accepté.
+function regroup(r,E,H){const L=r.lab,m=E.length,good=k=>L[k]==='ok'||L[k]==='near';
+ for(let a=0;a<m;a++){if(L[a]!=='bad'&&L[a]!=='miss')continue;let b=a;while(b+1<m&&(L[b+1]==='bad'||L[b+1]==='miss'))b++;
+  let s=a-1;while(s>=0&&r.hi[s]<0)s--;let e=b+1;while(e<m&&r.hi[e]<0)e++;
+  if(e>=m||L[e]==='todo')e=b;const h0=s>=0?r.hi[s]:0,h1=e<m&&r.hi[e]>=0?r.hi[e]:H.length-1;s=Math.max(s,0);
+  const T=H.slice(h0,h1+1).join(''),X=[],own=[];for(let k=s;k<=e&&k<m;k++)for(const c of E[k]){X.push(c);own.push(k)}
+  if(!T||X.length*T.length>40000){a=b;continue}
+  const n=X.length,t=T.length,D=[];for(let i=0;i<=n;i++){D.push(new Array(t+1).fill(0));D[i][0]=i}for(let j=0;j<=t;j++)D[0][j]=j;
+  for(let i=1;i<=n;i++)for(let j=1;j<=t;j++)D[i][j]=Math.min(D[i-1][j]+1,D[i][j-1]+1,D[i-1][j-1]+(X[i-1]===T[j-1]?0:1));
+  const hit={},pos={};let i=n,j=t;while(i>0&&j>0){if(X[i-1]===T[j-1]&&D[i][j]===D[i-1][j-1]){const k=own[i-1];hit[k]=(hit[k]||0)+1;(pos[k]||(pos[k]=[])).push(j);i--;j--}else if(D[i][j]===D[i-1][j-1]+1){i--;j--}else if(D[i][j]===D[i-1][j]+1)i--;else j--}
+  for(let k=a;k<=b;k++){const w=E[k].length,p=pos[k];if(!p)continue;const span=p[0]-p[p.length-1]+1;if(hit[k]>=(w<4?w:Math.ceil(w*.75))&&span<=w+1){L[k]='ok';r.heard[k]=''}}
+  a=b}
+ // un petit mot isolé (3 lettres ou moins) que le modèle n’a pas saisi : signalé en orange, sans arrêter la lecture
+ for(let k=1;k<m-1;k++)if(!good(k)&&(L[k]==='bad'||L[k]==='miss')&&E[k].length<=3&&good(k-1)&&good(k+1))L[k]='near'}
 function norm(w){return w.replace(/[ٱآأإ]/g,'ا').replace(/[ً-ٰٟۖ-ۭـ]/g,'').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/ؤ/g,'و').replace(/ئ/g,'ي').replace(/[^ء-ي]/g,'')}
 function lev(a,b){if(a===b)return 0;const m=a.length,n=b.length;if(!m||!n)return m||n;let p=Array.from({length:n+1},(_,j)=>j);for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[n]}
 const simC=new Map();
 function sim(a,b){const k=a+'|'+b;let v=simC.get(k);if(v===undefined){v=1-lev(a,b)/Math.max(a.length,b.length,1);if(simC.size>50000)simC.clear();simC.set(k,v)}return v}
 const DEL=.5,INS=.9;
-function align(H,E,lead){lead=lead||.3;
+function align(H,E,lead,O){lead=lead||.3;const DL=j=>O&&O[j-1]?.15:DEL;
  const n=H.length,m=E.length,D=[],B=[];
  for(let i=0;i<=n;i++){D.push(new Float32Array(m+1));B.push(new Uint8Array(m+1))}
- for(let j=1;j<=m;j++){D[0][j]=D[0][j-1]+DEL-j*1e-5;B[0][j]=2}
+ for(let j=1;j<=m;j++){D[0][j]=D[0][j-1]+DL(j)-j*1e-5;B[0][j]=2}
  for(let i=1;i<=n;i++){D[i][0]=i*lead;B[i][0]=1;
   for(let j=1;j<=m;j++){const s=sim(H[i-1],E[j-1]);const sc=s>=.75?0:s>=.5?.5:1.2;
-   let best=D[i-1][j-1]+sc,b=0;const a=D[i-1][j]+INS,c=D[i][j-1]+DEL-j*1e-5;if(a<best){best=a;b=1}if(c<best){best=c;b=2}D[i][j]=best;B[i][j]=b}}
+   let best=D[i-1][j-1]+sc,b=0;const a=D[i-1][j]+INS,c=D[i][j-1]+DL(j)-j*1e-5;if(a<best){best=a;b=1}if(c<best){best=c;b=2}D[i][j]=best;B[i][j]=b}}
  let end=0,bv=Infinity;for(let j=0;j<=m;j++){const v=D[n][j]+(m-j)*.001;if(v<=bv){bv=v;end=j}}
  if(!n)end=0;
- const lab=new Array(m).fill('todo'),heard=new Array(m).fill('');const extra=[];let i=n,j=end;
+ const lab=new Array(m).fill('todo'),heard=new Array(m).fill(''),hi=new Array(m).fill(-1);const extra=[];let i=n,j=end;
  while(i>0||j>0){const b=i>0&&j>0?B[i][j]:i>0?1:2;
-  if(b===0){const s=sim(H[i-1],E[j-1]);lab[j-1]=s>=.75?'ok':s>=.5?'near':'bad';heard[j-1]=H[i-1];i--;j--}
+  if(b===0){const s=sim(H[i-1],E[j-1]);lab[j-1]=s>=.75?'ok':s>=.5?'near':'bad';heard[j-1]=H[i-1];hi[j-1]=i-1;i--;j--}
   else if(b===1){extra.push(H[i-1]);i--}else{lab[j-1]='miss';j--}}
- return{lab,heard,end,extra:extra.reverse()}
+ return{lab,hi,heard,end,extra:extra.reverse()}
 }
 
 /* ---------- data ---------- */
+const tanw=t=>t.replace(/[ٖٗٞ]/g,c=>({'ٗ':'ࣰ','ٞ':'ࣱ','ٖ':'ࣲ'})[c]);
 async function getJSON(u){const r=await fetch(u);if(!r.ok)throw new Error(u);return r.json()}
-Promise.all([getJSON('data/quran.json'),getJSON('data/audio.json').catch(()=>({}))]).then(([q,a])=>{Q=q;AUD=a;route()}).catch(()=>{app.innerHTML='<div class="load">Impossible de charger le texte du Coran. Recharge la page.</div>'});
-const ch=n=>Q[n-1];
+Promise.all([getJSON('data/quran.json'),getJSON('data/audio.json').catch(()=>({})),getJSON('data/invocations.json').catch(()=>[])]).then(([q,a,inv])=>{Q=q;AUD=a;INV=inv;Q.concat(INV).forEach(c=>c.v.forEach(v=>{v[0]=tanw(v[0])}));INV.forEach(c=>{c.tl=c.fr;INVM[c.n]=c;INVTOT+=c.v.length});route()}).catch(()=>{app.innerHTML='<div class="load">Impossible de charger le texte du Coran. Recharge la page.</div>'});
+const ch=n=>isInv(n)?INVM[n]:Q[n-1];
 const P3=n=>String(n).padStart(3,'0');
 const FULL={ghamdi:'https://cdn.mp3quran.net/audio/saad-ghamdi/r1/',dosari:'https://cdn.mp3quran.net/audio/yasser-dosari/r1/',turki:'https://cdn.mp3quran.net/audio/badr-turki/r1/',humaid:'https://cdn.mp3quran.net/audio/ahmad-humaid/r1/'};
 const RECS=[{id:'ghamdi',name:'Saad al-Ghamdi'},
@@ -357,7 +392,10 @@ const RECS=[{id:'ghamdi',name:'Saad al-Ghamdi'},
  {id:'turki',name:'Badr at-Turki',server:'https://cdn.mp3quran.net/audio/badr-turki/r1/',read:254},
  {id:'humaid',name:'Ahmad Talib ibn Humaid (Médine)',server:'https://cdn.mp3quran.net/audio/ahmad-humaid/r1/',read:137,missing:[9,14,16,17,23,24,33]}];
 const REC=()=>STANDALONE&&RECS.find(r=>r.id===ui.reciter)||RECS[0];
-const hasAudio=n=>{const r=REC();if(r.id!=='ghamdi')return !(r.missing||[]).includes(n);return STANDALONE||!!AUD[n]};
+// Récitation des invocations (une par fichier), lue à distance depuis le projet public rn0x/Adhkar-json
+const INVREC={id:'inv',name:'Hamad ad-Duraihim',url:(s,v)=>`https://raw.githubusercontent.com/rn0x/Adhkar-json/main/audio/${ch(s).v[v-1][2].a}.mp3`};
+const recOf=s=>isInv(s)?INVREC:REC();
+const hasAudio=n=>{if(isInv(n))return STANDALONE;const r=REC();if(r.id!=='ghamdi')return !(r.missing||[]).includes(n);return STANDALONE||!!AUD[n]};
 const REMOTE=(s,v)=>`https://raw.githubusercontent.com/semarketir/quranjson/master/source/audio/${P3(s)}/${P3(v)}.mp3`;
 const timCache={};
 function timings(r,s){const k=r.read+'-'+s;if(!timCache[k])timCache[k]=fetch(`https://mp3quran.net/api/v3/ayat_timing?surah=${s}&read=${r.read}`).then(x=>{if(!x.ok)throw 0;return x.json()}).then(a=>{const m={};a.forEach(t=>{m[t.ayah]=[t.start_time/1000,t.end_time/1000]});return m}).catch(e=>{delete timCache[k];throw e});return timCache[k]}
@@ -367,21 +405,21 @@ function words(t){return t.split(/\s+/).filter(Boolean)}
 const player=new Audio();let pl={s:0,queue:[],qi:0,rep:0,url:null,on:false};
 function surahBuf(s){if(!audCache[s])audCache[s]=fetch('audio/'+String(s).padStart(3,'0')+'.mp3').then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).catch(e=>{delete audCache[s];throw e});return audCache[s]}
 async function verseUrl(s,v){if(!AUD[s])return REMOTE(s,v);const b=await surahBuf(s),o=AUD[s];return URL.createObjectURL(new Blob([b.slice(o[v-1],o[v])],{type:'audio/mpeg'}))}
-function playList(s,list,rep){pl={s,queue:list,qi:0,rep:0,repN:rep||1,on:true,url:pl.url};playCur()}
+function playList(s,list,rep){if(isInv(s)&&list.length>1)list=list.filter((v,i)=>!i||ch(s).v[v-1][2].a!==ch(s).v[list[i-1]-1][2].a);pl={s,queue:list,qi:0,rep:0,repN:rep||1,on:true,url:pl.url};playCur()}
 let segEnd=0;
 player.ontimeupdate=()=>{if(segEnd&&player.currentTime>=segEnd){segEnd=0;player.pause();verseDone()}};
-async function playCur(){lp.pause();const v=pl.queue[pl.qi];curVerse(v);drawPlayer();const r=REC();segEnd=0;
+async function playCur(){lp.pause();const v=pl.queue[pl.qi];curVerse(v);drawPlayer();const r=recOf(pl.s);segEnd=0;
  if(r.server){try{const src=r.server+P3(pl.s)+'.mp3';let t=null;try{t=(await timings(r,pl.s))[v]}catch(e){}
   if(!player.src.endsWith(src)){player.src=src}player.playbackRate=ui.speed;
   if(t){pl.seg=t;const pp=player.play();if(player.readyState<1)await new Promise(r=>player.addEventListener('loadedmetadata',r,{once:true}));player.currentTime=t[0];await pp;segEnd=t[1]}else{pl.seg=null;toast('Minutage des versets indisponible pour ce récitateur : lecture de la sourate entière.');pl.queue=[v];player.currentTime=0;await player.play()}}
   catch(e){pl.on=false;drawPlayer();toast('Lecture audio impossible. Touche ▶ à nouveau.')}return}
  try{const u=r.url?r.url(pl.s,v):await verseUrl(pl.s,v);if(pl.url)URL.revokeObjectURL(pl.url);pl.url=u;player.src=u;player.playbackRate=ui.speed;await player.play()}catch(e){pl.on=false;drawPlayer();toast('Lecture audio impossible ici. Touche ▶ à nouveau.')}}
 player.onended=()=>{segEnd=0;verseDone()};
-function verseDone(){pl.rep++;if(pl.rep<pl.repN){if(pl.seg&&REC().server){player.currentTime=pl.seg[0];player.play().then(()=>{segEnd=pl.seg[1]}).catch(()=>{})}else{player.currentTime=0;player.play().catch(()=>{})}drawPlayer();return}
+function verseDone(){pl.rep++;if(pl.rep<pl.repN){if(pl.seg&&recOf(pl.s).server){player.currentTime=pl.seg[0];player.play().then(()=>{segEnd=pl.seg[1]}).catch(()=>{})}else{player.currentTime=0;player.play().catch(()=>{})}drawPlayer();return}
  const v=pl.queue[pl.qi];if(curView==='sourate'&&ui.mode==='memoriser'&&mark('learn',pl.s,v)){save();refreshMarks(v)}
  pl.rep=0;pl.qi++;if(pl.qi>=pl.queue.length){if(ui.loop&&curView==='sourate'&&ui.mode==='memoriser')pl.qi=0;else{pl.on=false;drawPlayer();curVerse(0);return}}playCur()}
 function stopAudio(){player.pause();segEnd=0;pl.on=false;drawPlayer();curVerse(0)}
-function curVerse(v){document.querySelectorAll('.vs.cur').forEach(e=>e.classList.remove('cur'));if(!v)return;const e=document.getElementById('v'+v);if(e){e.classList.add('cur');e.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})}const p=P();p.last={s:pl.s,v};save()}
+function curVerse(v){document.querySelectorAll('.vs.cur').forEach(e=>e.classList.remove('cur'));if(!v)return;const e=document.getElementById('v'+v);if(e){e.classList.add('cur');e.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})}const p=P();p[isInv(pl.s)?'lastInv':'last']={s:pl.s,v};save()}
 
 /* ---------- routing ---------- */
 let curView='';
@@ -390,19 +428,21 @@ function route(){
  if(rec.active&&dict)dict.stop().catch(()=>{});
  let m;
  if((m=h.match(/^sourate-(\d+)$/))&&+m[1]>=1&&+m[1]<=114){curView='sourate';viewSurah(+m[1])}
+ else if((m=h.match(/^invocation-(\d+)$/))&&INVM[+m[1]]){curView='sourate';viewSurah(+m[1])}
+ else if(h==='invocations'){curView='invocations';viewInv()}
  else if(h==='profils'){curView='profils';viewProfiles()}
  else if(h==='ecoute'){curView='ecoute';viewListen()}
  else if(h==='confidentialite'){curView='conf';viewPrivacy()}
  else if(h==='sourates'){curView='accueil';viewHome();const e=$('#liste');if(e)e.scrollIntoView()}
  else{curView='accueil';viewHome()}
- document.querySelectorAll('.nav a').forEach(a=>a.toggleAttribute('aria-current',a.dataset.r===(curView==='sourate'?'sourates':h||'accueil')));
+ document.querySelectorAll('.nav a').forEach(a=>a.toggleAttribute('aria-current',a.dataset.r===(curView==='sourate'?(isInv(S_n)?'invocations':'sourates'):h||'accueil')));
  drawChip();
 }
-addEventListener('hashchange',()=>{if(curView==='sourate'&&!location.hash.startsWith('#sourate-'))stopAudio();route();scrollTo(0,0)});
+addEventListener('hashchange',()=>{if((lect.on||lect.wait)&&dict){lect.on=lect.wait=false;dict.stop().catch(()=>{})}if(curView==='sourate'&&!/^#(sourate|invocation)-/.test(location.hash))stopAudio();route();scrollTo(0,0)});
 function drawChip(){const p=P();$('#pchip').innerHTML=`<span class="dot" style="background:${esc(p.color)}">${esc(p.name.slice(0,1).toUpperCase())}</span>${esc(p.name)}`}
 
 /* ---------- home ---------- */
-function barH(label,a,b,cls){return`<div class="bar"><div class="lab"><span>${label}</span><span><b>${pct(a,b)}%</b> · ${a}/${b} versets</span></div><div class="track"><div class="fill ${cls||''}" style="width:${pct(a,b)}%"></div></div></div>`}
+function barH(label,a,b,cls,unit){return`<div class="bar"><div class="lab"><span>${label}</span><span><b>${pct(a,b)}%</b> · ${a}/${b} ${unit||'versets'}</span></div><div class="track"><div class="fill ${cls||''}" style="width:${pct(a,b)}%"></div></div></div>`}
 function viewHome(){
  const p=P(),L=count(p,'learn'),M=count(p,'memo'),jt=J30TOT(),jl=count(p,'learn',inJ),jm=count(p,'memo',inJ);
  const last=p.last&&ch(p.last.s)?p.last:{s:1,v:1};const lc=ch(last.s),lv=lc.v[last.v-1]||lc.v[0];
@@ -413,6 +453,7 @@ function viewHome(){
  <div class="row"><a class="btn" href="#sourate-${last.s}">Reprendre : ${esc(lc.tl)}, verset ${last.v}</a><a class="btn ghost" href="#profils">Changer de profil</a></div></div>
  <div class="mihrab" aria-hidden="true">${mihrabSvg()}<div class="in"><div class="ar">${esc(short)}</div><small>${esc(lc.tl)} · ${last.s}:${last.v}</small></div></div>
  </div><div class="arcade" aria-hidden="true"></div></section><div class="band" aria-hidden="true"></div>
+ ${INV.length?`<section class="sec" style="padding-bottom:0"><div class="wrap"><div class="panel hcta"><div><h3>Invocations</h3><span class="note">${count(p,'learn',isInv)} apprises et ${count(p,'memo',isInv)} mémorisées sur ${INVTOT} : matin et soir, prière, repas, voyage…</span></div><a class="btn" href="#invocations">Ouvrir les invocations</a></div></div></section>`:''}
  <section class="sec" id="liste"><div class="wrap"><h2>Les 114 sourates</h2><p class="note">${STANDALONE?'Les 114 sourates sont complètes : texte, traduction, tafsir et récitation verset par verset (Saad al-Ghamdi). La récitation se charge depuis internet, sauf pour al-Fâtiha, le Juz ʿAmma, al-Kahf, Yâ-Sîn, ar-Rahmân, al-Wâqiʿa et al-Mulk qui sont intégrées.':'L’audio verset par verset (Saad al-Ghamdi) est inclus pour al-Fâtiha, le Juz ʿAmma, al-Kahf, Yâ-Sîn, ar-Rahmân, al-Wâqiʿa et al-Mulk. Toutes les sourates ont l’audio sur ton site personnel. Le texte, la traduction et le tafsir couvrent tout le Coran.'}</p>
  <div class="tools"><input id="q" type="search" placeholder="Chercher une sourate (nom ou numéro)" value="${esc(ui.q)}" aria-label="Chercher une sourate">
  <div class="seg" role="group" aria-label="Filtre">${[['all','Toutes'],['audio','Avec audio'],['j30','Juz ʿAmma'],['go','Commencées']].map(([k,l])=>`<button data-f="${k}" aria-pressed="${ui.filter===k}">${l}</button>`).join('')}</div></div>
@@ -437,18 +478,53 @@ function mihrabSvg(){return`<svg viewBox="0 0 400 500" preserveAspectRatio="xMid
 <line x1="200" y1="68" x2="200" y2="120" stroke="#e2b45c" stroke-width="1.5"/>
 <path d="M188 120h24l-4 8 6 10-14 16-14-16 6-10z" fill="#e2b45c"/><circle cx="200" cy="140" r="16" fill="#ffd27a" opacity=".25"/>
 <path d="M30 470h340" stroke="#e2b45c" stroke-width="1.5" opacity=".6"/></svg>`}
-function footer(){return`<footer class="foot"><div class="wrap">Texte uthmani et traduction française (Hamidullah, via quranenc / quran-json) · Tafsir : al-Mukhtasar en français (Markaz Tafsîr, via QuranEnc), Ibn Kathir anglais (abrégé, Darussalam) et arabe, via quran.com / tafsir_api · Récitation : Saad al-Ghamdi (versebyversequran). La correction automatique repère les mots oubliés ou différents, pas les règles de tajwid. · <a href="#confidentialite">Confidentialité</a></div></footer>`}
+function footer(){return`<footer class="foot"><div class="wrap">Texte uthmani et traduction française (Hamidullah, via quranenc / quran-json) · Tafsir : al-Mukhtasar en français (Markaz Tafsîr, via QuranEnc), Ibn Kathir anglais (abrégé, Darussalam) et arabe, via quran.com / tafsir_api · Récitation : Saad al-Ghamdi (versebyversequran). La correction automatique repère les mots oubliés ou différents, pas les règles de tajwid. · Invocations : Hisn al-Muslim de Saïd al-Qahtani, texte arabe et audio (Hamad ad-Duraihim) de hisnmuslim.com via rn0x/Adhkar-json, références et textes du soir via asellam/hisnelmuslim, traduction française de l’édition arabe-français « La Citadelle du musulman » · <a href="#confidentialite">Confidentialité</a></div></footer>`}
+
+/* ---------- invocations ---------- */
+const plain=t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[’ʿ]/g,"'");
+function viewInv(){
+ const p=P(),L=p.lastInv&&INVM[p.lastInv.s]?p.lastInv:null;
+ app.innerHTML=`<section class="sv"><div class="wrap"><div class="ttl" style="grid-template-columns:1fr"><div><h1>Invocations</h1><div class="meta">${INVTOT} invocations du recueil « La Citadelle du musulman » (Hisn al-Muslim), à lire, apprendre et réciter</div></div></div>
+ <div class="bars" style="margin:18px 0 14px">${barH('Apprises',count(p,'learn',isInv),INVTOT,'','invocations')}${barH('Mémorisées',count(p,'memo',isInv),INVTOT,'m','invocations')}</div>
+ ${L?`<div class="row" style="padding-bottom:18px"><a class="btn" href="#invocation-${L.s}">Reprendre : ${esc(ch(L.s).fr)}</a></div>`:'<div style="height:12px"></div>'}</div></section><div class="band" aria-hidden="true"></div>
+ <section class="sec"><div class="wrap"><div class="tools"><input id="iq" type="search" placeholder="Chercher : repas, voyage, pardon…" value="${esc(ui.iq||'')}" aria-label="Chercher une invocation">
+ <label class="f">Thème <select id="ith"><option value="">Tous</option>${[...new Set(INV.map(c=>c.th))].map(t=>`<option ${ui.ith===t?'selected':''}>${esc(t)}</option>`).join('')}</select></label></div>
+ <div id="igrid"></div>
+ <div class="msg">Chaque invocation indique le recueil et le degré donnés par l’édition arabe. Pour la pratique, ou en cas de doute, vérifie auprès d’une source fiable ou d’un enseignant qualifié.</div></div></section>${footer()}`;
+ drawInv();
+ $('#iq').oninput=e=>{ui.iq=e.target.value;saveUi();drawInv()};$('#ith').onchange=e=>{ui.ith=e.target.value;saveUi();drawInv()};
+}
+function drawInv(){
+ const p=P(),q=plain((ui.iq||'').trim()),qa=norm(ui.iq||'');let th='';
+ const na=t=>words(t).map(norm).join('');const hit=c=>!q||plain(c.fr+' '+c.th+' '+c.v.map(v=>v[1]).join(' ')).includes(q)||(qa.length>1&&(na(c.ar).includes(qa)||c.v.some(v=>na(v[0]).includes(qa))));
+ const list=INV.filter(c=>(!ui.ith||c.th===ui.ith)&&hit(c));
+ $('#igrid').innerHTML=list.map((c,i)=>{const n=c.v.length,l=(p.learn[c.n]||[]).length,m=(p.memo[c.n]||[]).length,open=c.th!==th?`${th?'</div>':''}<h2 class="invh">${esc(c.th)}</h2><div class="grid">`:'';th=c.th;
+ return open+`<a class="tile inv" href="#invocation-${c.n}"><div><div class="nm">${esc(c.fr)}</div><div class="sub">${n} invocation${n>1?'s':''}</div></div><div class="arn ar">${esc(c.ar)}</div>
+ <div class="mini"><div class="track" title="Apprises"><div class="fill" style="width:${pct(l,n)}%"></div></div><div class="track" title="Mémorisées"><div class="fill m" style="width:${pct(m,n)}%"></div></div></div>
+ <span class="sub">${l||m?`Apprises ${l}/${n} · Mémorisées ${m}/${n}`:'Pas encore commencé'}</span></a>`+(i===list.length-1?'</div>':'')}).join('')||'<p class="note">Aucune invocation ne correspond.</p>';
+}
+function invMeta(v,full){if(!isInv(S_n))return'';const m=ch(S_n).v[v-1][2];
+ return`<div class="invm">${m.h?`<span class="do">${/^\d/.test(m.h)?'À dire ':''}${esc(m.h)}</span>`:''}${full?`<span>${m.q?esc(m.q)+' · ':''}${m.c?`<b>${esc(m.c)}</b> · `:''}${esc(m.d)}</span>
+ ${m.t?`<span>Traduction rédigée pour l’application : à vérifier.</span>`:''}${m.m&&hasAudio(S_n)?`<span>L’audio disponible est celui de la version du matin.</span>`:''}${m.i&&hasAudio(S_n)?`<span>L’audio lit aussi la consigne ou le récit qui accompagne l’invocation.</span>`:''}
+ <details><summary>Référence complète (en arabe)</summary><div class="ar">${esc(m.r)}</div></details>`:''}</div>`}
+// Mots facultatifs (ajout d’une autre version entre crochets, « untel », formule après le nom du Prophète) : ne pas les dire n’est pas une erreur.
+const isOpt=(v,i)=>{const m=ch(S_n).v[v-1][2];return !!(m&&m.o&&m.o.includes(i))};
+function softOpt(r,E,H){if(isInv(S_n))regroup(r,E.map(w=>w.n),H);r.lab.forEach((l,k)=>{if(E[k].o&&(l==='miss'||l==='bad'))r.lab[k]='opt'});return r}
+// Passage du Coran dans une invocation : numéro de sourate, verset et mot, pour garder la vraie récitation mot à mot.
+function qWords(x){if(!x[2]||!x[2].q)return null;const R=x[2].q.split(' · ').map(t=>t.match(/(\d+):(\d+)(?:-(\d+))?/).slice(1).map(Number)),W=[];
+ R.forEach(([s,a,b])=>{if(R.length>1&&a===1)for(let k=1;k<5;k++)W.push([1,1,k]);for(let v=a;v<=(b||a);v++){let k=0;words(Q[s-1].v[v-1][0]).forEach(t=>{if(norm(t))W.push([s,v,++k])})}});
+ return W.length===words(x[0]).filter(t=>norm(t)).length?W:null}
 
 /* ---------- surah ---------- */
 let S_n=0;
 function viewSurah(n){
- S_n=n;const c=ch(n),p=P(),N=c.v.length,l=(p.learn[n]||[]).length,m=(p.memo[n]||[]).length;
+ S_n=n;const iv=isInv(n);if(STANDALONE){invView=iv;pickEngine()}const c=ch(n),p=P(),N=c.v.length,l=(p.learn[n]||[]).length,m=(p.memo[n]||[]).length;
  if(pl.s!==n){stopAudio();pl.s=n}
- if(AUD[n])surahBuf(n).catch(()=>{});tjEnsure(n);
+ if(AUD[n])surahBuf(n).catch(()=>{});if(!iv)tjEnsure(n);
  const tabs=[['lire','Lire & écouter'],['lecture','Lecture guidée'],['memoriser','Mémoriser'],['reciter','Réciter']];
  app.innerHTML=`<section class="sv"><div class="wrap">
- <div class="ttl"><a class="btn ghost sm" href="#accueil">← Sourates</a><div><h1>${n}. ${esc(c.tl)}</h1><div class="meta">${esc(c.fr)} · ${c.type==='meccan'?'mecquoise':'médinoise'} · ${N} versets${hasAudio(n)?' · audio inclus':''}</div></div><div class="arname ar">${esc(c.ar)}</div></div>
- <div class="bars" style="margin:18px 0 14px">${barH('Appris',l,N)}${barH('Mémorisé',m,N,'m')}</div>
+ <div class="ttl">${iv?`<a class="btn ghost sm" href="#invocations">← Invocations</a><div><h1 style="font-size:clamp(24px,3.4vw,36px)">${esc(c.fr)}</h1><div class="meta">${esc(c.th)} · ${N} invocation${N>1?'s':''}</div></div><div class="arname ar" style="font-size:clamp(22px,3vw,32px);max-width:22ch;margin:0 auto">${esc(c.ar)}</div>`:`<a class="btn ghost sm" href="#accueil">← Sourates</a><div><h1>${n}. ${esc(c.tl)}</h1><div class="meta">${esc(c.fr)} · ${c.type==='meccan'?'mecquoise':'médinoise'} · ${N} versets${hasAudio(n)?' · audio inclus':''}</div></div><div class="arname ar">${esc(c.ar)}</div>`}</div>
+ <div class="bars" style="margin:18px 0 14px">${barH(iv?'Apprises':'Appris',l,N,'',iv&&'invocations')}${barH(iv?'Mémorisées':'Mémorisé',m,N,'m',iv&&'invocations')}</div>
  <div class="archtabs" role="tablist">${tabs.map(([k,t])=>`<button role="tab" data-m="${k}" aria-selected="${ui.mode===k}">${t}</button>`).join('')}</div>
  </div></section><div class="band" aria-hidden="true"></div><div class="wrap" id="body"></div>${footer()}`;
  document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{if((rec.active||lect.on)&&dict)dict.stop().catch(()=>{});lect.on=false;ui.mode=b.dataset.m;saveUi();stopAudio();route()});
@@ -456,18 +532,19 @@ function viewSurah(n){
 }
 function sw(id,label,on){return`<label class="sw"><input type="checkbox" id="${id}" ${on?'checked':''}>${label}</label>`}
 function optBind(){const p=P();[['o-fr','fr'],['o-taf','tafsir'],['o-tr','trAfter'],['o-tj','tj']].forEach(([id,k])=>{const e=document.getElementById(id);if(e)e.onchange=()=>{p.opts[k]=e.checked;save();route()}})}
-function playerBar(){return hasAudio(S_n)||STANDALONE?`<div class="player"><div class="wrap"><button class="btn sm" id="pp"></button><span class="now" id="now"></span>${STANDALONE?`<label class="f">Récitateur <select id="rcs">${RECS.map(r=>`<option value="${r.id}" ${REC().id===r.id?'selected':''}>${esc(r.name)}</option>`).join('')}</select></label>`:''}<label class="f">Vitesse <select id="spd">${[.75,1,1.25].map(v=>`<option value="${v}" ${ui.speed==v?'selected':''}>${v}×</option>`).join('')}</select></label></div></div>`:''}
-function drawPlayer(){const b=$('#pp');if(!b)return;if(!hasAudio(S_n)){b.disabled=true;b.textContent='▶ Écouter';$('#now').textContent='Sourate non disponible chez ce récitateur';return}b.disabled=false;b.textContent=pl.on?'❚❚ Pause':'▶ Écouter';const v=pl.queue[pl.qi];$('#now').textContent=pl.on&&v?`Verset ${v}${pl.repN>1?` · répétition ${pl.rep+1}/${pl.repN}`:''}`:'Récitation : '+REC().name}
+function playerBar(){return hasAudio(S_n)||STANDALONE?`<div class="player"><div class="wrap"><button class="btn sm" id="pp"></button><span class="now" id="now"></span>${STANDALONE&&!isInv(S_n)?`<label class="f">Récitateur <select id="rcs">${RECS.map(r=>`<option value="${r.id}" ${REC().id===r.id?'selected':''}>${esc(r.name)}</option>`).join('')}</select></label>`:''}<label class="f">Vitesse <select id="spd">${[.75,1,1.25].map(v=>`<option value="${v}" ${ui.speed==v?'selected':''}>${v}×</option>`).join('')}</select></label></div></div>`:''}
+function drawPlayer(){const b=$('#pp');if(!b)return;if(!hasAudio(S_n)){b.disabled=true;b.textContent='▶ Écouter';$('#now').textContent=isInv(S_n)?'Audio disponible sur ton site personnel':'Sourate non disponible chez ce récitateur';return}b.disabled=false;b.textContent=pl.on?'❚❚ Pause':'▶ Écouter';const v=pl.queue[pl.qi];$('#now').textContent=pl.on&&v?`${UV()} ${v}${pl.repN>1?` · répétition ${pl.rep+1}/${pl.repN}`:''}`:'Récitation : '+recOf(S_n).name}
 function bindPlayer(getList,rep){const b=$('#pp');if(!b)return;b.onclick=()=>{if(pl.on){player.pause();pl.on=false;drawPlayer()}else if(player.src&&pl.queue.length&&player.currentTime>0&&!player.ended){pl.on=true;player.play().catch(()=>{});drawPlayer()}else playList(S_n,getList(),rep())};$('#spd').onchange=e=>{ui.speed=+e.target.value;player.playbackRate=ui.speed;saveUi()};const rc=$('#rcs');if(rc)rc.onchange=()=>{ui.reciter=rc.value;saveUi();stopAudio();player.removeAttribute('src');route()};drawPlayer()}
-const basm=n=>n!==1&&n!==9?`<div class="basm ar">بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ</div>`:'';
-function marksHtml(v){const p=P();return`<button class="pill" data-k="learn" data-v="${v}" aria-pressed="${has(p,'learn',S_n,v)}">✓ Appris</button><button class="pill m" data-k="memo" data-v="${v}" aria-pressed="${has(p,'memo',S_n,v)}">★ Mémorisé</button>`}
+const UV=()=>isInv(S_n)?'Invocation':'Verset';
+const basm=n=>!isInv(n)&&n!==1&&n!==9?`<div class="basm ar">بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ</div>`:'';
+function marksHtml(v){const p=P();return`<button class="pill" data-k="learn" data-v="${v}" aria-pressed="${has(p,'learn',S_n,v)}">✓ ${isInv(S_n)?'Apprise':'Appris'}</button><button class="pill m" data-k="memo" data-v="${v}" aria-pressed="${has(p,'memo',S_n,v)}">★ ${isInv(S_n)?'Mémorisée':'Mémorisé'}</button>`}
 function refreshMarks(v){document.querySelectorAll(`.pill[data-v="${v}"]`).forEach(b=>b.setAttribute('aria-pressed',has(P(),b.dataset.k,S_n,v)))}
 function bindVerseActs(){document.querySelectorAll('.pill[data-k]').forEach(b=>b.onclick=()=>{const v=+b.dataset.v,k=b.dataset.k,on=!has(P(),k,S_n,v);setMark(P(),k,S_n,v,on);if(k==='memo'&&on)setMark(P(),'learn',S_n,v,true);save();refreshMarks(v)});
  document.querySelectorAll('[data-play]').forEach(b=>b.onclick=()=>playList(S_n,[+b.dataset.play],1));
  document.querySelectorAll('[data-taf]').forEach(b=>b.onclick=()=>openTafsir(S_n,+b.dataset.taf))}
-function verseActs(v){const o=P().opts;return`<div class="act">${hasAudio(S_n)?`<button class="pill" data-play="${v}">▶ Écouter</button>`:''}${o.tafsir?`<button class="pill" data-taf="${v}">Tafsir</button>`:''}${marksHtml(v)}</div>`}
+function verseActs(v){const o=P().opts;return`<div class="act">${hasAudio(S_n)?`<button class="pill" data-play="${v}">▶ Écouter</button>`:''}${o.tafsir&&!isInv(S_n)?`<button class="pill" data-taf="${v}">Tafsir</button>`:''}${marksHtml(v)}</div>`}
 const TJ={},tjLoad={};const TJN=["Hamzat al-wasl (non prononcée)", "Lam solaire (non prononcée)", "Lettre muette", "Madd naturel, 2 temps", "Madd jaïz / ʿarid, 2, 4 ou 6 temps", "Madd wajib muttasil, 4 ou 5 temps", "Madd lazim, 6 temps", "Qalqala (rebond)", "Ghunna (nasalisation)", "Ikhfa (dissimulation)", "Ikhfa shafawi", "Idgham avec ghunna", "Idgham sans ghunna", "Idgham shafawi", "Iqlab (noun → mim)", "Idgham mutajanisayn", "Idgham mutaqaribayn"];
-const tjOn=()=>P().opts.tj!==false;
+const tjOn=()=>!isInv(S_n)&&P().opts.tj!==false;
 function tjHtml(s,v){const g=TJ[s]&&TJ[s][v-1];return g?g.map(([t,r])=>r<0?esc(t):`<span class="t${r}" data-r="${r}">${esc(t)}</span>`).join(''):null}
 const TJI=[["Hamzat al-wasl", 0, "Ne se prononce pas quand tu enchaînes avec le mot précédent. Si tu commences la lecture par ce mot, prononce-la (a, i ou ou, selon le cas)."], ["Lam solaire", 0, "Le lam de « al » ne se prononce pas : passe directement à la lettre suivante, qui porte une chadda et se double."], ["Lettre muette", 0, "Elle s’écrit mais ne se prononce pas."], ["Madd naturel (tabîʿî)", 2, "Allonge la voyelle exactement 2 temps, ni plus ni moins."], ["Madd permis (jâʾiz / ʿârid)", 4, "Allongement au choix selon le cas : 4 ou 5 temps pour le madd munfasil, 2, 4 ou 6 temps quand tu t’arrêtes sur le mot. Garde la même longueur tout au long de ta récitation."], ["Madd obligatoire (wâjib muttasil)", 4, "La voyelle longue est suivie d’une hamza dans le même mot : allonge obligatoirement 4 ou 5 temps."], ["Madd nécessaire (lâzim)", 6, "Allonge obligatoirement 6 temps."], ["Qalqala", 0, "Lettre sans voyelle parmi ق ط ب ج د : fais-la « rebondir » légèrement, avec un petit écho, sans ajouter de voyelle."], ["Ghunna", 2, "Noun ou mim avec chadda : nasalise (son qui passe par le nez) pendant 2 temps."], ["Ikhfâʾ", 2, "Noun sâkin ou tanwîn devant une des 15 lettres de l’ikhfâʾ : ne prononce pas clairement le noun, cache-le dans une nasalisation de 2 temps."], ["Ikhfâʾ shafawî", 2, "Mim sâkin devant ب : lèvres à peine fermées, nasalisation de 2 temps."], ["Idghâm avec ghunna", 2, "Noun sâkin ou tanwîn devant ي ن م و : le noun se fond dans la lettre suivante, avec une nasalisation de 2 temps."], ["Idghâm sans ghunna", 0, "Noun sâkin ou tanwîn devant ل ou ر : le noun se fond complètement, sans nasalisation."], ["Idghâm shafawî", 2, "Mim sâkin suivi d’un mim : les deux se fondent en un mim doublé, nasalisé 2 temps."], ["Iqlâb", 2, "Noun sâkin ou tanwîn devant ب : le noun devient un mim caché, nasalisé 2 temps."], ["Idghâm mutajânisayn", 0, "Deux lettres de même point d’articulation (par exemple ت et ط, د et ت) : la première se fond dans la seconde."], ["Idghâm mutaqâribayn", 0, "Deux lettres proches (par exemple ل et ر, ق et ك) : la première se fond dans la seconde."]];
 let beatT=0;
@@ -479,26 +556,26 @@ function tjEnsure(n){if(!tjOn()||TJ[n]||tjLoad[n])return;tjLoad[n]=getJSON('data
 const tjLegend=()=>tjOn()?`<details class="panel"><summary>Légende des couleurs du tajwid</summary><div class="tjl">${TJN.map((n,i)=>i===1||i===2?'':`<span class="t${i}"><b>${i===0?'Lettres non prononcées (hamzat al-wasl, lam solaire, lettre muette)':n}</b></span>`).join('')}</div><p class="note">Couleurs d’après le texte tajwid de quran.com (lecture continue, riwaya Hafs). Touche une lettre colorée pour voir la règle et son nombre de temps, avec un rythme à suivre. L’application ne vérifie pas encore si tu les appliques.</p></details>`:'';
 function modeRead(){
  const c=ch(S_n),o=P().opts;
- $('#body').innerHTML=`<div class="opts">${sw('o-fr','Traduction française',o.fr)}${sw('o-taf','Tafsir (explication)',o.tafsir)}${sw('o-tj','Couleurs du tajwid',tjOn())}<button class="btn ghost sm" id="allM">Marquer toute la sourate comme mémorisée</button></div>${tjLegend()}${basm(S_n)}
- <div class="verses">${c.v.map(([a,f],i)=>`<div class="vs" id="v${i+1}"><div class="art ar">${(tjOn()&&tjHtml(S_n,i+1))||esc(a)}<span class="vnum">${i+1}</span></div>${o.fr?`<div class="fr">${i+1}. ${esc(f)}</div>`:''}${verseActs(i+1)}</div>`).join('')}</div>${playerBar()}`;
+ $('#body').innerHTML=`<div class="opts">${sw('o-fr','Traduction française',o.fr)}${isInv(S_n)?'':sw('o-taf','Tafsir (explication)',o.tafsir)+sw('o-tj','Couleurs du tajwid',tjOn())}<button class="btn ghost sm" id="allM">${isInv(S_n)?'Marquer tout le chapitre comme mémorisé':'Marquer toute la sourate comme mémorisée'}</button></div>${tjLegend()}${basm(S_n)}
+ <div class="verses">${c.v.map(([a,f],i)=>`<div class="vs" id="v${i+1}"><div class="art ar">${(tjOn()&&tjHtml(S_n,i+1))||esc(a)}<span class="vnum">${i+1}</span></div>${o.fr?`<div class="fr">${i+1}. ${esc(f)}</div>`:''}${invMeta(i+1,true)}${verseActs(i+1)}</div>`).join('')}</div>${playerBar()}`;
  optBind();bindVerseActs();bindPlayer(()=>c.v.map((_,i)=>i+1),()=>1);
  $('#allM').onclick=e=>{const b=e.target;if(b.dataset.c){c.v.forEach((_,i)=>{setMark(P(),'memo',S_n,i+1,true);setMark(P(),'learn',S_n,i+1,true)});save();route()}else{b.dataset.c=1;b.textContent='Confirmer : tout marquer mémorisé'}};
 }
-function ensureR(){const N=ch(S_n).v.length;if(!ui.r||ui.r.s!==S_n||ui.r.b>N)ui.r={s:S_n,a:1,b:Math.min(N,N>20?10:N)};return N}
+function ensureR(){const N=ch(S_n).v.length;if(!ui.r||ui.r.s!==S_n||ui.r.b>N)ui.r={s:S_n,a:1,b:Math.min(N,isInv(S_n)?1:N>20?10:N)};return N}
 function rangeSel(){const N=ensureR();const o=x=>Array.from({length:N},(_,i)=>`<option ${ui.r[x]===i+1?'selected':''}>${i+1}</option>`).join('');
- return`<label class="f">Du verset <select id="ra">${o('a')}</select></label><label class="f">au <select id="rb">${o('b')}</select></label>`}
+ return`<label class="f">${isInv(S_n)?'De l’invocation':'Du verset'} <select id="ra">${o('a')}</select></label><label class="f">${isInv(S_n)?'à la':'au'} <select id="rb">${o('b')}</select></label>`}
 function bindRange(){const a=$('#ra'),b=$('#rb');const f=()=>{let x=+a.value,y=+b.value;if(y<x){y=x;b.value=y}ui.r={s:S_n,a:x,b:y};saveUi();route()};a.onchange=f;b.onchange=f}
 const rlist=()=>{ensureR();const r=[];for(let v=ui.r.a;v<=ui.r.b;v++)r.push(v);return r};
 const isMark=t=>!norm(t);
-function maskWord(t,mode){if(isMark(t)||mode==='none')return esc(t);if(mode==='first'){const m=t.match(/^.[ً-ٰٟۖ-ۭ]*/u);return esc((m?m[0]:t[0])+'ـ ‥')}return`<span class="w hid">${esc(t)}</span>`}
+function maskWord(t,mode){if(isMark(t)||mode==='none')return esc(t);if(mode==='first'){const m=t.match(/^.[ً-ٰٟۖ-ۭ\u08f0-\u08f2]*/u);return esc((m?m[0]:t[0])+'ـ ‥')}return`<span class="w hid">${esc(t)}</span>`}
 function modeMemo(){
  const c=ch(S_n);
  $('#body').innerHTML=`<div class="opts">${rangeSel()}
  <label class="f">Texte <select id="hide"><option value="none" ${ui.hide==='none'?'selected':''}>visible</option><option value="first" ${ui.hide==='first'?'selected':''}>1ʳᵉ lettre seulement</option><option value="hide" ${ui.hide==='hide'?'selected':''}>masqué (touche pour révéler)</option></select></label>
- <label class="f">Répéter chaque verset <select id="rep">${[1,3,5,10].map(n=>`<option ${ui.rep==n?'selected':''}>${n}</option>`).join('')}</select> fois</label>
- ${sw('o-loop','Boucler la sélection',ui.loop)}${sw('o-tj','Couleurs du tajwid',tjOn())}</div>
- ${hasAudio(S_n)?'<p class="note">Un verset écouté en entier avec ses répétitions est compté comme « appris ». Quand tu le connais par cœur, passe à l’onglet Réciter pour le valider en « mémorisé ».</p>':'<div class="msg">L’audio de cette sourate n’est pas inclus dans cette version. Tu peux mémoriser avec le texte masqué et valider dans l’onglet Réciter.</div>'}
- <div class="verses">${rlist().map(v=>{const a=c.v[v-1][0];return`<div class="vs" id="v${v}"><div class="art ar" data-rv="${v}">${ui.hide==='none'&&tjOn()&&tjHtml(S_n,v)||words(a).map(t=>maskWord(t,ui.hide)).join(' ')}<span class="vnum">${v}</span></div>${P().opts.fr?`<div class="fr">${v}. ${esc(c.v[v-1][1])}</div>`:''}${verseActs(v)}</div>`}).join('')}</div>${playerBar()}`;
+ <label class="f">Répéter chaque ${isInv(S_n)?'invocation':'verset'} <select id="rep">${[1,3,5,10].map(n=>`<option ${ui.rep==n?'selected':''}>${n}</option>`).join('')}</select> fois</label>
+ ${sw('o-loop','Boucler la sélection',ui.loop)}${isInv(S_n)?'':sw('o-tj','Couleurs du tajwid',tjOn())}</div>
+ ${isInv(S_n)?'<p class="note">Une invocation écoutée en entier avec ses répétitions est comptée comme « apprise ». Quand tu la connais par cœur, passe à l’onglet Réciter pour la valider en « mémorisée ».</p>':hasAudio(S_n)?'<p class="note">Un verset écouté en entier avec ses répétitions est compté comme « appris ». Quand tu le connais par cœur, passe à l’onglet Réciter pour le valider en « mémorisé ».</p>':'<div class="msg">L’audio de cette sourate n’est pas inclus dans cette version. Tu peux mémoriser avec le texte masqué et valider dans l’onglet Réciter.</div>'}
+ <div class="verses">${rlist().map(v=>{const a=c.v[v-1][0];return`<div class="vs" id="v${v}"><div class="art ar" data-rv="${v}">${ui.hide==='none'&&tjOn()&&tjHtml(S_n,v)||words(a).map(t=>maskWord(t,ui.hide)).join(' ')}<span class="vnum">${v}</span></div>${P().opts.fr?`<div class="fr">${v}. ${esc(c.v[v-1][1])}</div>`:''}${invMeta(v)}${verseActs(v)}</div>`}).join('')}</div>${playerBar()}`;
  bindRange();bindVerseActs();optBind();
  $('#hide').onchange=e=>{ui.hide=e.target.value;saveUi();route()};$('#rep').onchange=e=>{ui.rep=+e.target.value;saveUi();pl.repN=ui.rep};$('#o-loop').onchange=e=>{ui.loop=e.target.checked;saveUi()};
  document.querySelectorAll('[data-rv]').forEach(el=>el.onclick=()=>{const h=el.querySelector('.w.hid');if(h)h.classList.remove('hid');else if(ui.hide!=='none'){const v=+el.dataset.rv;el.innerHTML=words(c.v[v-1][0]).map(esc).join(' ')+`<span class="vnum">${v}</span>`}});
@@ -511,21 +588,22 @@ function modeMemo(){
 let lect={on:false,wait:false,s:0,G:[],st:[],cur:0,base:0,final:'',partial:'',done:false,err:null,heard:[]};
 const WBW=(s,v,k)=>`https://audio.qurancdn.com/wbw/${P3(s)}_${P3(v)}_${P3(k)}.mp3`;
 const wordAud=new Audio();
-function lectAll(){const G=[];ch(S_n).v.forEach((x,vi)=>{let k=0;words(x[0]).forEach((t,i)=>{if(!isMark(t)){k++;G.push({v:vi+1,i,k,t,n:norm(t)})}})});return G}
-function sayWord(v,k,t){return new Promise(res=>{const done=()=>{wordAud.onended=wordAud.onerror=null;res()};
- const tts=()=>{try{if(!window.speechSynthesis)return done();const u=new SpeechSynthesisUtterance(t.replace(/[ۖ-ۭ]/g,''));u.lang='ar-SA';u.rate=.7;u.onend=u.onerror=done;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){done()}};
+function lectAll(){const G=[];ch(S_n).v.forEach((x,vi)=>{let k=0;const qw=qWords(x);words(x[0]).forEach((t,i)=>{if(!isMark(t)){k++;G.push({v:vi+1,i,k,t,n:norm(t),o:isOpt(vi+1,i),q:qw&&qw[k-1]})}})});return G}
+let noAr=false;
+function sayWord(v,k,t,q){return new Promise(res=>{const done=()=>{wordAud.onended=wordAud.onerror=null;res()};
+ const tts=()=>{try{if(!window.speechSynthesis)return done();const u=new SpeechSynthesisUtterance(t.replace(/[ۖ-ۭ]/g,''));u.lang='ar-SA';u.rate=ui.lslow?.55:.7;const V=speechSynthesis.getVoices(),av=V.find(x=>/^ar/i.test(x.lang));if(av)u.voice=av;else if(V.length){if(!noAr){noAr=true;toast('Ton appareil n’a pas de voix arabe installée : utilise ▶ pour écouter l’invocation entière.')}return done()}u.onend=u.onerror=done;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){done()}};
  if(!STANDALONE)return tts();
- stopAudio();wordAud.onended=done;wordAud.onerror=tts;wordAud.src=WBW(S_n,v,k);wordAud.playbackRate=ui.lslow?.75:1;wordAud.play().catch(tts)})}
-async function sayG(list){for(const g of list){const w=lect.G[g],el=document.querySelector(`#lw [data-g="${g}"]`);if(el)el.classList.add('play');await sayWord(w.v,w.k,w.t);if(el)el.classList.remove('play');await new Promise(r=>setTimeout(r,400))}}
+ stopAudio();if(isInv(S_n)&&!q)return tts();wordAud.onended=done;wordAud.onerror=tts;wordAud.src=q?WBW(...q):WBW(S_n,v,k);wordAud.playbackRate=ui.lslow?.75:1;wordAud.play().catch(tts)})}
+async function sayG(list){for(const g of list){const w=lect.G[g],el=document.querySelector(`#lw [data-g="${g}"]`);if(el)el.classList.add('play');await sayWord(w.v,w.k,w.t,w.q);if(el)el.classList.remove('play');await new Promise(r=>setTimeout(r,400))}}
 function modeLect(){
  const c=ch(S_n),N=c.v.length,can=!!dict&&!dictOff;
  if(lect.s!==S_n){lect.s=S_n;lect.G=lectAll();lect.st=[];lect.cur=0;lect.err=null}
  const G=lect.G,byV={};G.forEach((w,g)=>{(byV[w.v]||(byV[w.v]={}))[w.i]=g});
  $('#body').innerHTML=`<div class="lect">
- <p class="note" style="margin-top:14px">Appuie une seule fois sur le micro et lis la sourate d’une traite. Si tu te trompes, je t’arrête à la pause qui suit, une voix te dit le bon mot, et tu reprends à partir de là. <b>Touche un mot</b> pour l’entendre.</p>
- <div class="opts"><label class="f">Commencer au verset <select id="lsv">${c.v.map((_,k)=>`<option value="${k+1}" ${G[lect.cur]&&G[lect.cur].v===k+1?'selected':''}>${k+1}</option>`).join('')}</select></label>${sw('o-lst','M’arrêter à chaque erreur',ui.lstop!==false)}${sw('o-ls','Voix plus lente',ui.lslow)}</div>
+ <p class="note" style="margin-top:14px">Appuie une seule fois sur le micro et lis ${isInv(S_n)?'l’invocation, ou plusieurs à la suite, d’une traite. Lis chacune une seule fois ici, même si elle se répète d’habitude':'la sourate d’une traite'}. Si tu te trompes, je t’arrête à la pause qui suit, une voix te dit le bon mot, et tu reprends à partir de là. <b>Touche un mot</b> pour l’entendre.</p>${invMic()}
+ <div class="opts"><label class="f">${isInv(S_n)?'Commencer à l’invocation':'Commencer au verset'} <select id="lsv">${c.v.map((_,k)=>`<option value="${k+1}" ${G[lect.cur]&&G[lect.cur].v===k+1?'selected':''}>${k+1}</option>`).join('')}</select></label>${sw('o-lst','M’arrêter à chaque erreur',ui.lstop!==false)}${sw('o-ls','Voix plus lente',ui.lslow)}${isInv(S_n)?engSel():''}</div>
  ${basm(S_n)}
- <div class="verses" id="lw">${c.v.map((x,vi)=>`<div class="vs" id="lv${vi+1}"><div class="art ar">${words(x[0]).map((t,i)=>{const g=byV[vi+1]&&byV[vi+1][i];return g===undefined?esc(t):`<span class="w" data-g="${g}">${esc(t)}</span>`}).join(' ')}<span class="vnum">${vi+1}</span></div></div>`).join('')}</div>
+ <div class="verses" id="lw">${c.v.map((x,vi)=>`<div class="vs" id="lv${vi+1}"><div class="art ar">${words(x[0]).map((t,i)=>{const g=byV[vi+1]&&byV[vi+1][i];return g===undefined?esc(t):`<span class="w" data-g="${g}">${esc(t)}</span>`}).join(' ')}<span class="vnum">${vi+1}</span></div>${isInv(S_n)?invMeta(vi+1)+(P().opts.fr?`<div class="fr">${esc(x[1])}</div>`:''):''}</div>`).join('')}</div>
  <div id="lres"></div>
  ${can?`<div class="lbar"><button id="lmic" aria-live="polite"></button><div class="heard ar" id="heard"></div></div>`
   :`<div class="msg"><b>Le micro n’est pas disponible ici.</b> Ouvre l’appli depuis ton site pour que je puisse t’écouter. Tu peux quand même toucher chaque mot pour l’entendre.</div>`}
@@ -534,6 +612,7 @@ function modeLect(){
  $('#lsv').onchange=e=>{if(lect.on)return;const v=+e.target.value;lect.cur=G.findIndex(w=>w.v===v);lect.st=[];lect.err=null;$('#lres').innerHTML='';lectPaint();lectScroll(lect.cur)};
  $('#o-lst').onchange=e=>{ui.lstop=e.target.checked;saveUi()};$('#o-ls').onchange=e=>{ui.lslow=e.target.checked;saveUi()};
  $('#lw').onclick=e=>{const el=e.target.closest('[data-g]');if(!el||lect.on)return;sayG([+el.dataset.g])};
+ engBind();
  if(can){$('#lmic').onclick=()=>lectMic();drawLMic()}
  if(lect.err!=null)lectFix(lect.err,false);
 }
@@ -553,15 +632,15 @@ function lectLive(fin){if(!lect.on&&!fin)return;const h=$('#heard');if(h)h.textC
  if(fin)return lectAlign(true);if(!lectT)lectT=setTimeout(()=>{lectT=0;lectAlign(false)},250)}
 function lectAlign(fin){
  const H=(lect.final+' '+(fin&&!lect.on?'':lect.partial)).split(/\s+/).map(norm).filter(Boolean);if(!H.length)return;
- const E=lect.G.slice(lect.base,lect.base+1500),r=align(H,E.map(w=>w.n),INS);let last=-1;r.lab.forEach((l,k)=>{if(l==='ok'||l==='near')last=k});
+ const E=lect.G.slice(lect.base,lect.base+1500),r=softOpt(align(H,E.map(w=>w.n),INS,E.map(w=>w.o)),E,H);let last=-1;r.lab.forEach((l,k)=>{if(l==='ok'||l==='near')last=k});
  r.lab.forEach((l,k)=>{const g=lect.base+k;lect.st[g]=l==='todo'?undefined:l;lect.heard[g]=r.heard[k]||''});
- lect.cur=lect.base+r.end;
+ lect.cur=lect.base+r.end;if(fin&&r.end)while(lect.cur<lect.G.length&&lect.G[lect.cur].o)lect.st[lect.cur++]='opt';
  if(lect.err!=null){for(let g=lect.err+1;g<lect.G.length;g++){lect.st[g]=undefined;lect.heard[g]=''}lect.cur=lect.err}
  if(lect.on&&lect.err==null&&ui.lstop!==false){let e=-1;for(let k=0;k<r.end;k++){const l=r.lab[k];if((l==='miss'&&k<last)||(l==='bad'&&(k<last||(fin&&k===r.end-1)))){e=k;break}}
-  if(e>=0){lect.err=lect.base+e;for(let g=lect.err+1;g<lect.G.length;g++){lect.st[g]=undefined;lect.heard[g]=''}lect.cur=lect.err;beep();if(dict)dict.stop().catch(()=>{})}}
+  if(e>=0){lect.err=lect.base+e;for(let g=lect.err+1;g<lect.G.length;g++){lect.st[g]=undefined;lect.heard[g]=''}lect.cur=lect.err;beep();if(dict)dict.stop({drop:true}).catch(()=>{})}}
  lectPaint();if(lect.on&&lect.err==null)lectScroll(Math.min(lect.cur,lect.G.length-1))}
 function lectFinish(){if(lect.done||!lect.wait)return;lect.done=true;lectAlign(true);lect.on=false;lect.wait=false;const h=$('#heard');if(h)h.textContent='';
- const G=lect.G;const vs={};for(let g=lect.base;g<lect.cur;g++){const w=G[g];const o=vs[w.v]||(vs[w.v]={ok:true,all:true});if(lect.st[g]!=='ok'&&lect.st[g]!=='near')o.ok=false}
+ const G=lect.G;const vs={};for(let g=lect.base;g<lect.cur;g++){const w=G[g];const o=vs[w.v]||(vs[w.v]={ok:true,all:true});if(!['ok','near','opt'].includes(lect.st[g]))o.ok=false}
  Object.entries(vs).forEach(([v,o])=>{const first=G.findIndex(w=>w.v===+v),lastI=G.length-1-[...G].reverse().findIndex(w=>w.v===+v);if(o.ok&&first>=lect.base&&lastI<lect.cur)mark('learn',S_n,+v)});save();
  lectPaint();drawLMic();
  if(lect.err!=null)return lectFix(lect.err,true);
@@ -569,16 +648,16 @@ function lectFinish(){if(lect.done||!lect.wait)return;lect.done=true;lectAlign(t
  const n=lect.cur-lect.base,box=$('#lres');if(!box)return;
  if(!n){box.innerHTML='<div class="prof"><h3>Je n’ai rien entendu</h3><p>Rapproche-toi du micro, lis un peu plus fort, puis réessaie.</p></div>';return}
  const end=lect.cur>=G.length;
- box.innerHTML=`<div class="prof"><h3>${end?'Sourate terminée':'Lecture en pause'} · ${n-bad.length} mots sur ${n} bien lus</h3>
- ${bad.length?bad.slice(0,30).map(g=>fixRow(g)).join(''):'<p class="note">Aucune erreur entendue. Les versets lus sans faute sont comptés comme appris.</p>'}
+ box.innerHTML=`<div class="prof"><h3>${end?(isInv(S_n)?'Chapitre terminé':'Sourate terminée'):'Lecture en pause'} · ${n-bad.length} mots sur ${n} bien lus</h3>
+ ${bad.length?bad.slice(0,30).map(g=>fixRow(g)).join(''):'<p class="note">Aucune erreur entendue. '+(isInv(S_n)?'Les invocations lues entières et sans faute sont comptées comme apprises':'Les versets lus sans faute sont comptés comme appris')+'.</p>'}
  ${myUrl?`<div style="margin-top:10px"><div class="note">Ta lecture :</div><audio controls src="${myUrl}" style="width:100%"></audio></div>`:''}
  <p class="note" style="margin-top:10px">Je reconnais les mots et les lettres, pas encore les finesses du tajwid (durées, nasalisation).</p></div>`;
  box.querySelectorAll('[data-fx]').forEach(b=>b.onclick=()=>sayG([+b.dataset.fx]));box.scrollIntoView({behavior:'smooth',block:'nearest'})}
 const LBL={near:'Presque : écoute bien la prononciation',bad:'Mal prononcé',miss:'Mot sauté ou pas entendu'};
-function fixRow(g){const w=lect.G[g],l=lect.st[g]||'bad',h=lect.heard[g];return`<div class="fix"><div><div class="ar">${h&&l!=='miss'?letterHtml(w.t,h):esc(w.t)}</div><div class="note">Verset ${w.v} · ${LBL[l]}${h&&l!=='miss'?` · j’ai entendu « <bdi lang="ar" style="font-family:'Amiri Quran',serif">${esc(h)}</bdi> »`:''}</div></div><div class="row"><button class="btn sm" data-fx="${g}">▶ Écouter</button></div></div>`}
+function fixRow(g){const w=lect.G[g],l=lect.st[g]||'bad',h=lect.heard[g];return`<div class="fix"><div><div class="ar">${h&&l!=='miss'?letterHtml(w.t,h):esc(w.t)}</div><div class="note">${UV()} ${w.v} · ${l==='near'&&!h?'Pas bien entendu : vérifie ce mot':LBL[l]}${h&&l!=='miss'?` · j’ai entendu « <bdi lang="ar" style="font-family:'Amiri Quran',serif">${esc(h)}</bdi> »`:''}</div></div><div class="row"><button class="btn sm" data-fx="${g}">▶ Écouter</button></div></div>`}
 function lectFix(g,auto){const w=lect.G[g];const vEl=$('#lv'+w.v);if(!vEl)return;const old=$('#lfix');if(old)old.remove();
  const d=document.createElement('div');d.id='lfix';d.className='prof';
- d.innerHTML=`<h3>Arrête-toi ici</h3>${fixRow(g)}<div class="row" style="margin-top:10px"><button class="btn" id="lres1">↻ Reprendre à ce mot</button><button class="btn ghost sm" id="lskip">C’était juste, continuer</button>${hasAudio(S_n)?`<button class="btn ghost sm" id="lvv">▶ Verset ${w.v}</button>`:''}</div>`;
+ d.innerHTML=`<h3>Arrête-toi ici</h3>${fixRow(g)}<div class="row" style="margin-top:10px"><button class="btn" id="lres1">↻ Reprendre à ce mot</button><button class="btn ghost sm" id="lskip">C’était juste, continuer</button>${hasAudio(S_n)?`<button class="btn ghost sm" id="lvv">▶ ${UV()} ${w.v}</button>`:''}</div>`;
  vEl.after(d);d.querySelector('[data-fx]').onclick=()=>sayG([g]);
  d.querySelector('#lres1').onclick=()=>lectMic(g);
  d.querySelector('#lskip').onclick=()=>{lect.st[g]='ok';lectMic(g+1)};
@@ -588,23 +667,28 @@ function lectFix(g,auto){const w=lect.G[g];const vEl=$('#lv'+w.v);if(!vEl)return
 
 let rec={active:false,final:'',partial:'',state:'idle',E:[],res:null};
 let liveT=0;
-function buildExpected(){const c=ch(S_n),E=[];rlist().forEach(v=>words(c.v[v-1][0]).forEach((t,i)=>{const n=norm(t);if(n)E.push({v,i,n})}));return E}
+function buildExpected(){const c=ch(S_n),E=[];rlist().forEach(v=>words(c.v[v-1][0]).forEach((t,i)=>{const n=norm(t);if(n)E.push({v,i,n,o:isOpt(v,i)})}));return E}
+function engSel(){if(!(STANDALONE&&wEng&&qEng))return'';const e=invView?engInv():ui.engine,o=(v,t)=>`<option value="${v}" ${e===v?'selected':''}>${t}</option>`;
+ return`<label class="f">Reconnaissance <select id="eng">${invView?o('local','modèle arabe (recommandé)')+o('browser','navigateur (en direct)'):o('coran','modèle Coran (recommandé)')+o('browser','navigateur (en direct)')}</select></label>`}
+function engBind(){const eg=$('#eng');if(eg)eg.onchange=()=>{if(rec.state!=='idle')return;ui[invView?'engInv':'engine']=eg.value;saveUi();pickEngine();dictOff=false;route()}}
+// Dire honnêtement ce que vaut le correcteur sur des textes qui ne sont pas du Coran
+const invMic=()=>!isInv(S_n)?'':`<p class="note"><b>Bon à savoir :</b> la correction est un peu moins sûre que pour le Coran. ${dict&&dict===qEng?'Testée sur des enregistrements d’un récitateur, elle a reconnu environ 96 mots sur 100, et elle ne vérifie pas les voyelles courtes. La première fois, un modèle d’environ 80 Mo se télécharge : mieux vaut être en wifi. ':''}Si un mot juste est refusé, touche « C’était juste, continuer » et fie-toi à l’audio.</p>`;
 function modeRecite(){
  const o=P().opts,c=ch(S_n);rec.E=buildExpected();
  const can=!!dict&&!dictOff;
  if(!can&&!dictReady&&!dictOff){$('#body').innerHTML='<p class="load">Préparation du micro…</p>';setTimeout(()=>{if(!dictReady){dictReady=true;dictWhy='timeout';if(curView==='sourate'&&ui.mode==='reciter')route()}},8000);return}
  $('#body').innerHTML=`<div class="opts">${rangeSel()}
  <label class="f">Pendant la récitation, le texte est <select id="rm"><option value="hidden" ${ui.rmode==='hidden'?'selected':''}>masqué puis révélé</option><option value="shown" ${ui.rmode==='shown'?'selected':''}>visible</option></select></label>
- ${sw('o-tr','Traduction de ce que j’ai récité',o.trAfter)}${sw('o-stop','M’arrêter à la première erreur',ui.stopErr)}${STANDALONE&&wEng&&qEng?`<label class="f">Reconnaissance <select id="eng"><option value="coran" ${ui.engine==='coran'?'selected':''}>modèle Coran (recommandé)</option><option value="browser" ${ui.engine==='browser'?'selected':''}>navigateur (en direct)</option></select></label>`:''}</div>
- ${can?`<div class="mic"><button id="micB" aria-live="polite"></button><div class="heard ar" id="heard"></div><p class="note">${dict===qEng&&qEng?'Récite à voix haute, puis appuie à nouveau pour terminer : l’analyse se fait à la fin. La première fois, le modèle de reconnaissance du Coran (environ 95 Mo) se télécharge, mieux vaut être en wifi ; ensuite il reste sur l’appareil.':'Récite à voix haute en arabe. Les mots apparaissent au fur et à mesure qu’ils sont reconnus. Appuie à nouveau pour terminer.'}</p></div>`
- :`<div class="msg"><b>La correction au micro n’est pas disponible ici.</b> Elle fonctionne dans Chrome ou Edge (ordinateur ou Android) et dans l’app Claude pour ordinateur. En attendant, utilise le mode auto-vérification : récite de tête, révèle chaque mot avec le bouton, puis note ton verset.<br><span class="note">Diagnostic : ${esc(whyText())}</span>${dictOff?' <button class="btn sm ghost" id="retryMic">Réessayer le micro</button>':''}</div>
+ ${sw('o-tr','Traduction de ce que j’ai récité',o.trAfter)}${sw('o-stop','M’arrêter à la première erreur',ui.stopErr)}${engSel()}</div>${invMic()}
+ ${can?`<div class="mic"><button id="micB" aria-live="polite"></button><div class="heard ar" id="heard"></div><p class="note">${dict===qEng&&qEng?'Récite à voix haute, puis appuie à nouveau pour terminer : l’analyse se fait à chaque pause. La première fois, le modèle de reconnaissance (environ 80 à 95 Mo) se télécharge, mieux vaut être en wifi ; ensuite il reste sur l’appareil.':'Récite à voix haute en arabe. Les mots apparaissent au fur et à mesure qu’ils sont reconnus. Appuie à nouveau pour terminer.'}</p></div>`
+ :`<div class="msg"><b>La correction au micro n’est pas disponible ici.</b> Elle fonctionne dans Chrome ou Edge (ordinateur ou Android) et dans l’app Claude pour ordinateur. En attendant, utilise le mode auto-vérification : récite de tête, révèle chaque mot avec le bouton, puis note ${isInv(S_n)?'ton invocation':'ton verset'}.<br><span class="note">Diagnostic : ${esc(whyText())}</span>${dictOff?' <button class="btn sm ghost" id="retryMic">Réessayer le micro</button>':''}</div>
  <div class="row" style="margin:14px 0"><button class="btn" id="nextW">Révéler le mot suivant</button><button class="btn ghost" id="showAll">Tout révéler</button></div>`}
  <div class="errbar" id="errbar" role="alert"></div>
  <div class="verses" id="rv">${rlist().map(v=>`<div class="vs" id="v${v}"><div class="art ar">${words(c.v[v-1][0]).map((t,i)=>isMark(t)?esc(t):`<span class="w ${ui.rmode==='hidden'?'hid':''}" data-w="${v}-${i}">${esc(t)}</span>`).join(' ')}<span class="vnum">${v}</span></div>${can?'':`<div class="act"><button class="pill m" data-self="${v}" data-ok="1">★ Je l’ai su</button><button class="pill" data-self="${v}">À revoir</button></div>`}</div>`).join('')}</div>
  <div id="result"></div>`;
  bindRange();$('#rm').onchange=e=>{ui.rmode=e.target.value;saveUi();route()};optBind();
  const os=$('#o-stop');if(os)os.onchange=()=>{ui.stopErr=os.checked;saveUi()};
- const eg=$('#eng');if(eg)eg.onchange=()=>{ui.engine=eg.value;saveUi();pickEngine();dictOff=false;route()};
+ engBind();
  if(can){$('#micB').onclick=micClick;drawMic()}
  else{let k=0;const ws=[...document.querySelectorAll('#rv .w')];
   $('#nextW').onclick=()=>{while(k<ws.length&&!ws[k].classList.contains('hid'))k++;if(k<ws.length){ws[k].classList.remove('hid');ws[k].classList.add('ok');ws[k].scrollIntoView({block:'nearest'})}};
@@ -633,13 +717,13 @@ function dictErr(code){
  if(code==='unavailable'||code==='not_granted'){dictOff=true;dictWhy=code;if(curView==='sourate'&&ui.mode==='reciter')route()}
  toast(m)}
 const heardWords=()=>(rec.final+' '+rec.partial).split(/\s+/).map(norm).filter(Boolean);
-function liveSoon(){if(!rec.active)return;const h=$('#heard');if(h)h.textContent=(rec.final+' '+rec.partial).trim().split(/\s+/).slice(-12).join(' ');if(liveT)return;liveT=setTimeout(()=>{liveT=0;const r=align(heardWords(),rec.E.map(e=>e.n));paint(r,true);checkErrors(r)},250)}
+function liveSoon(){if(!rec.active)return;const h=$('#heard');if(h)h.textContent=(rec.final+' '+rec.partial).trim().split(/\s+/).slice(-12).join(' ');if(liveT)return;liveT=setTimeout(()=>{liveT=0;const r=softOpt(align(heardWords(),rec.E.map(e=>e.n),0,rec.E.map(e=>e.o)),rec.E,heardWords());paint(r,true);checkErrors(r)},250)}
 let alerted=new Set(),errN=0,beepAc=null;
 function beep(){try{if(!beepAc)return;const o=beepAc.createOscillator(),g=beepAc.createGain();o.frequency.value=196;o.type='triangle';g.gain.setValueAtTime(.0001,beepAc.currentTime);g.gain.exponentialRampToValueAtTime(.35,beepAc.currentTime+.02);g.gain.exponentialRampToValueAtTime(.0001,beepAc.currentTime+.35);o.connect(g);g.connect(beepAc.destination);o.start();o.stop(beepAc.currentTime+.4)}catch(e){}try{navigator.vibrate&&navigator.vibrate(180)}catch(e){}}
-function alertErr(msg,v){errN++;const b=$('#errbar');if(!b)return;b.innerHTML=`<span style="margin-inline-end:auto">${esc(msg)}${errN>1?` · ${errN} erreurs`:''}</span>${hasAudio(S_n)?`<button class="btn sm" data-ep="${v}">▶ Écouter le verset ${v}</button>`:''}`;b.classList.add('on');const pb=b.querySelector('[data-ep]');if(pb)pb.onclick=()=>playList(S_n,[v],1);beep();if(ui.stopErr&&rec.active&&dict)dict.stop().catch(()=>{})}
+function alertErr(msg,v){errN++;const b=$('#errbar');if(!b)return;b.innerHTML=`<span style="margin-inline-end:auto">${esc(msg)}${errN>1?` · ${errN} erreurs`:''}</span>${hasAudio(S_n)?`<button class="btn sm" data-ep="${v}">▶ Écouter ${isInv(S_n)?'l’invocation':'le verset'} ${v}</button>`:''}`;b.classList.add('on');const pb=b.querySelector('[data-ep]');if(pb)pb.onclick=()=>playList(S_n,[v],1);beep();if(ui.stopErr&&rec.active&&dict)dict.stop().catch(()=>{})}
 function checkErrors(r){let last=-1;r.lab.forEach((l,k)=>{if(l==='ok'||l==='near')last=k});const byV={};rec.E.forEach((e,k)=>{(byV[e.v]||(byV[e.v]=[])).push(k)});
- for(const v in byV){const ks=byV[v];if(ks[ks.length-1]<last&&ks.every(k=>r.lab[k]==='miss')&&!alerted.has('v'+v)){alerted.add('v'+v);ks.forEach(k=>alerted.add(k));alertErr(`Verset ${v} oublié`,+v)}}
- r.lab.forEach((l,k)=>{if(k<last&&(l==='miss'||l==='bad')&&!alerted.has(k)){alerted.add(k);const e=rec.E[k],w=words(ch(S_n).v[e.v-1][0])[e.i];alertErr(l==='miss'?`Mot oublié, verset ${e.v} : ${w}`:`Erreur, verset ${e.v} : ${w}`+(r.heard[k]?` (entendu : ${r.heard[k]})`:''),e.v)}})}
+ for(const v in byV){const ks=byV[v];if(ks[ks.length-1]<last&&ks.every(k=>r.lab[k]==='miss')&&!alerted.has('v'+v)){alerted.add('v'+v);ks.forEach(k=>alerted.add(k));alertErr(isInv(S_n)?`Invocation ${v} oubliée`:`Verset ${v} oublié`,+v)}}
+ r.lab.forEach((l,k)=>{if(k<last&&(l==='miss'||l==='bad')&&!alerted.has(k)){alerted.add(k);const e=rec.E[k],w=words(ch(S_n).v[e.v-1][0])[e.i];alertErr(l==='miss'?`Mot oublié, ${UV().toLowerCase()} ${e.v} : ${w}`:`Erreur, ${UV().toLowerCase()} ${e.v} : ${w}`+(r.heard[k]?` (entendu : ${r.heard[k]})`:''),e.v)}})}
 function letterHtml(orig,heard){const ch=[...orig],map=[];let ns='';ch.forEach((c,i)=>{const n=norm(c);if(n){map.push(i);ns+=n}});const hs=heard||'';
  const m=ns.length,n=hs.length,D=[];for(let i=0;i<=m;i++){D.push(new Array(n+1).fill(0));D[i][0]=i}for(let j=0;j<=n;j++)D[0][j]=j;
  for(let i=1;i<=m;i++)for(let j=1;j<=n;j++)D[i][j]=Math.min(D[i-1][j]+1,D[i][j-1]+1,D[i-1][j-1]+(ns[i-1]===hs[j-1]?0:1));
@@ -651,21 +735,21 @@ function paint(r,live){rec.E.forEach((e,k)=>{const el=document.querySelector(`[d
  if(l==='todo'){el.className='w'+(ui.rmode==='hidden'?' hid':'')+(live?'':' todo')}else el.className='w '+l;
  el.title=r.heard[k]?'Entendu : '+r.heard[k]:l==='miss'?'Mot oublié':''})}
 function finish(){
- rec.active=false;const H=heardWords();const r=align(H,rec.E.map(e=>e.n));paint(r,false);checkErrors(r);
- const c=ch(S_n),per={};rec.E.forEach((e,k)=>{const o=per[e.v]||(per[e.v]={n:0,sc:0,reached:0});o.n++;const l=r.lab[k];if(l!=='todo')o.reached++;o.sc+=l==='ok'?1:l==='near'?.6:0});
+ rec.active=false;const H=heardWords();const r=softOpt(align(H,rec.E.map(e=>e.n),0,rec.E.map(e=>e.o)),rec.E,H);paint(r,false);checkErrors(r);
+ const c=ch(S_n),per={};rec.E.forEach((e,k)=>{const o=per[e.v]||(per[e.v]={n:0,sc:0,reached:0});const l=r.lab[k];if(e.o&&(l==='opt'||l==='todo'))return;o.n++;if(l!=='todo')o.reached++;o.sc+=l==='ok'?1:l==='near'?.6:0});
  const vs=Object.entries(per).map(([v,o])=>({v:+v,score:o.sc/o.n,done:o.reached/o.n>=.8}));
  const done=vs.filter(x=>x.done);
  if(!H.length){$('#result').innerHTML='<div class="msg">Je n’ai rien entendu. Vérifie le micro et récite un peu plus fort.</div>';return}
  let newM=0,newL=0;done.forEach(x=>{if(x.score>=.5&&mark('learn',S_n,x.v))newL++;if(ui.rmode==='hidden'&&x.score>=.85&&mark('memo',S_n,x.v))newM++});save();
  const tot=done.length?done.reduce((a,x)=>a+x.score,0)/done.length:0;
- const cnt=k=>r.lab.filter(l=>l===k).length;
- $('#result').innerHTML=`<div class="panel"><div class="score"><div class="big">${Math.round(tot*100)}%</div><div><b>${done.length} verset${done.length>1?'s':''} récité${done.length>1?'s':''}</b><br><span class="note">${cnt('ok')} mots justes · ${cnt('near')} approximatifs · ${cnt('bad')} différents · ${cnt('miss')} oubliés</span></div></div>
+ const cnt=k=>r.lab.filter(l=>l===k).length,iv=isInv(S_n);
+ $('#result').innerHTML=`<div class="panel"><div class="score"><div class="big">${Math.round(tot*100)}%</div><div><b>${done.length} ${iv?'invocation':'verset'}${done.length>1?'s':''} récité${iv?'e':''}${done.length>1?'s':''}</b><br><span class="note">${cnt('ok')} mots justes · ${cnt('near')} approximatifs · ${cnt('bad')} différents · ${cnt('miss')} oubliés</span></div></div>
  <div class="legend" style="margin:12px 0"><span style="color:var(--teal)">juste</span><span style="color:var(--amber)">approximatif</span><span style="color:var(--red)">différent ou oublié</span></div>
- <p class="note">${newM?`${newM} verset${newM>1?'s':''} validé${newM>1?'s':''} comme mémorisé${newM>1?'s':''}. `:''}${newL?`${newL} nouveau${newL>1?'x':''} verset${newL>1?'s':''} appris. `:''}${ui.rmode==='hidden'?'Un verset récité texte masqué avec au moins 85 % de mots justes est compté comme mémorisé.':'Texte visible : la récitation compte pour l’apprentissage. Masque le texte pour valider la mémorisation.'} Survole ou touche un mot coloré pour voir ce qui a été entendu.</p>
- ${vs.map(x=>`<div class="row" style="margin:6px 0"><span class="pill">Verset ${x.v}</span><div class="track" style="flex:1 1 140px;height:8px"><div class="fill m" style="width:${x.done?Math.round(x.score*100):0}%"></div></div><span class="note" ${x.done&&x.score===0?'style="color:var(--red);font-weight:700"':''}>${x.done?(x.score===0?'oublié':Math.round(x.score*100)+' %'):'non récité'}</span>${hasAudio(S_n)?`<button class="pill" data-play="${x.v}">▶ Écouter la bonne récitation</button>`:''}</div>`).join('')}
+ <p class="note">${iv?`${newM?`${newM} invocation${newM>1?'s':''} validée${newM>1?'s':''} comme mémorisée${newM>1?'s':''}. `:''}${newL?`${newL} nouvelle${newL>1?'s':''} invocation${newL>1?'s':''} apprise${newL>1?'s':''}. `:''}${ui.rmode==='hidden'?'Une invocation récitée texte masqué avec au moins 85 % de mots justes est comptée comme mémorisée.':'Texte visible : la récitation compte pour l’apprentissage. Masque le texte pour valider la mémorisation.'}`:`${newM?`${newM} verset${newM>1?'s':''} validé${newM>1?'s':''} comme mémorisé${newM>1?'s':''}. `:''}${newL?`${newL} nouveau${newL>1?'x':''} verset${newL>1?'s':''} appris. `:''}${ui.rmode==='hidden'?'Un verset récité texte masqué avec au moins 85 % de mots justes est compté comme mémorisé.':'Texte visible : la récitation compte pour l’apprentissage. Masque le texte pour valider la mémorisation.'}`} Survole ou touche un mot coloré pour voir ce qui a été entendu.</p>
+ ${vs.map(x=>`<div class="row" style="margin:6px 0"><span class="pill">${UV()} ${x.v}</span><div class="track" style="flex:1 1 140px;height:8px"><div class="fill m" style="width:${x.done?Math.round(x.score*100):0}%"></div></div><span class="note" ${x.done&&x.score===0?'style="color:var(--red);font-weight:700"':''}>${x.done?(x.score===0?'oublié':Math.round(x.score*100)+' %'):'non récité'}</span>${hasAudio(S_n)?`<button class="pill" data-play="${x.v}">▶ Écouter la bonne récitation</button>`:''}</div>`).join('')}
  <div id="myrec"></div>
  <div class="row" style="margin-top:12px"><button class="btn sm" id="again">Recommencer</button><button class="btn ghost sm" id="reveal">Révéler tout le texte</button></div></div>
- ${P().opts.trAfter&&done.length?`<div class="panel"><h3>Traduction de ce que tu as récité</h3>${done.map(x=>`<p><b>${S_n}:${x.v}</b> ${esc(c.v[x.v-1][1])}</p>`).join('')}<p class="note">Ce qu’a entendu la reconnaissance : <span class="ar" style="font-size:20px">${esc((rec.final).trim())}</span></p></div>`:''}`;
+ ${P().opts.trAfter&&done.length?`<div class="panel"><h3>Traduction de ce que tu as récité</h3>${done.map(x=>`<p><b>${iv?x.v+'.':S_n+':'+x.v}</b> ${esc(c.v[x.v-1][1])}</p>`).join('')}<p class="note">Ce qu’a entendu la reconnaissance : <span class="ar" style="font-size:20px">${esc((rec.final).trim())}</span></p></div>`:''}`;
  document.querySelectorAll('#result [data-play]').forEach(b=>b.onclick=()=>playList(S_n,[+b.dataset.play],1));
  drawMyRec();
  $('#again').onclick=()=>route();$('#reveal').onclick=()=>document.querySelectorAll('#rv .w.hid,#rv .w.todo').forEach(w=>w.classList.remove('hid','todo'));
@@ -707,7 +791,7 @@ function viewProfiles(){
  const jt=J30TOT();
  app.innerHTML=`<section class="sec"><div class="wrap"><h2>Profils</h2><p class="note">Chaque profil garde sa propre progression, ses options et sa dernière position. Les données sont enregistrées dans ce navigateur${dref?' et synchronisées avec ton compte':''}.</p>${accountCard()}
  <div class="pgrid" style="margin-top:20px">${S.profiles.map(p=>{const L=count(p,'learn'),M=count(p,'memo');return`<div class="card ${p.id===S.active?'act':''}" data-p="${p.id}"><div class="hd"><span class="dot av" style="background:${esc(p.color)}">${esc(p.name.slice(0,1).toUpperCase())}</span><h3>${esc(p.name)}</h3>${p.id===S.active?'<span class="tag au">actif</span>':`<button class="btn sm" data-a="use">Choisir</button>`}</div>
- ${barH('Appris',L,TOTAL)}${barH('Mémorisé',M,TOTAL,'m')}${barH('Juz ʿAmma mémorisé',count(p,'memo',inJ),jt,'m')}
+ ${barH('Appris',L,TOTAL)}${barH('Mémorisé',M,TOTAL,'m')}${barH('Juz ʿAmma mémorisé',count(p,'memo',inJ),jt,'m')}${INV.length?barH('Invocations apprises',count(p,'learn',isInv),INVTOT,'','invocations')+barH('Invocations mémorisées',count(p,'memo',isInv),INVTOT,'m','invocations'):''}
  <div class="row"><button class="btn ghost sm" data-a="ren">Renommer</button>${S.profiles.length>1?'<button class="btn ghost sm" data-a="del">Supprimer</button>':''}</div></div>`}).join('')}
  <form class="card addf" id="addf"><h3>Nouveau profil</h3><input type="text" id="pname" maxlength="30" placeholder="Prénom, par exemple Yanis" aria-label="Nom du profil" required>
  <div class="colors">${COLORS.map(c=>`<button type="button" data-c="${c}" style="background:${c}" aria-label="Couleur" aria-pressed="${c===newColor}"></button>`).join('')}</div><button class="btn" type="submit">Créer le profil</button></form></div></div></section>${footer()}`;
