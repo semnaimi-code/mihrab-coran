@@ -331,34 +331,43 @@ function quranEng(){let all=[],hf=[],hs=[],st='idle',stream=null,ac=null,proc=nu
   const g=gen;queue=queue.then(async()=>{if(g!==gen){pend--;return}try{const m=await getAsr();const t=await m.transcribe(a,asrProg,asrKey());if(g===gen&&t&&t.trim())hf.forEach(f=>f({text:' '+t.trim()}))}catch(e){console.error(e);asrFail()}pend--})};
  const newAc=()=>{const AC=window.AudioContext||window.webkitAudioContext;ac=new AC();ac.resume().catch(()=>{})},nap=t=>new Promise(r=>setTimeout(r,t));
  const unplug=()=>{try{proc.onaudioprocess=null;proc.disconnect();src.disconnect()}catch(e){}try{ac.close().catch(()=>{})}catch(e){}};
- const close=()=>{unplug();try{stream.getTracks().forEach(t=>t.stop())}catch(e){}};
- let beat=0,fixN=0,fixing=false;
+ const close=()=>{hot=false;clearTimeout(hotT);unplug();try{stream.getTracks().forEach(t=>t.stop())}catch(e){}};
+ let beat=0,fixN=0,fixing=false,hot=false,hotT=0,alive=false,openT=0,lev=0;
+ // Demander le micro, sans rester bloqué si l’iPhone ne répond jamais (le premier accord peut prendre du temps).
+ let granted=false;const getMic=()=>new Promise((ok,ko)=>{let late=false;const t=granted?setTimeout(()=>{late=true;ko(0)},6000):0;navigator.mediaDevices.getUserMedia(MIC).then(x=>{clearTimeout(t);if(late)return x.getTracks().forEach(k=>k.stop());granted=true;ok(x)},e=>{clearTimeout(t);ko(e)})});
+ // Micro encore ouvert et vivant depuis l’arrêt ?
+ const warm=()=>{const t=hot&&stream&&stream.getAudioTracks()[0];return!!t&&t.readyState==='live'&&!t.muted&&ac.state==='running'&&Date.now()-beat<700};
  // Sur iPhone, le son peut rester « interrompu » après la voix qui a dit le bon mot : on le relance, sinon on en recrée un.
  const build=async()=>{for(let k=0;k<3&&ac.state!=='running';k++){await Promise.race([ac.resume().catch(()=>{}),nap(900)]);if(ac.state!=='running'){try{ac.close()}catch(e){}newAc();await nap(50)}}
    src=ac.createMediaStreamSource(stream);proc=ac.createScriptProcessor(4096,1,1);
    const ratio=ac.sampleRate/16000;
-   const tk=stream.getAudioTracks()[0];proc.onaudioprocess=e=>{if(!(tk&&tk.muted))beat=Date.now();const x=e.inputBuffer.getChannelData(0);const n=Math.floor(x.length/ratio);const y=new Float32Array(n);let s2=0;
+   const tk=stream.getAudioTracks()[0];proc.onaudioprocess=e=>{if(!(tk&&tk.muted))beat=Date.now();if(st!=='listening'&&st!=='starting')return;const x=e.inputBuffer.getChannelData(0);const n=Math.floor(x.length/ratio);const y=new Float32Array(n);let s2=0;
     for(let i=0;i<n;i++){const p=i*ratio,k=p|0,f=p-k;const v=x[k]*(1-f)+(x[k+1]??x[k])*f;y[i]=v;s2+=v*v}
-    const rms=Math.sqrt(s2/Math.max(n,1)),dur=n/16000;if(!spoke)floor=floor*.95+Math.min(rms,.05)*.05;const thr=Math.max(.012,floor*3);
+    const rms=Math.sqrt(s2/Math.max(n,1)),dur=n/16000;if(s2)alive=true;lev=Math.max(rms,lev*.7);if(!spoke)floor=floor*.95+Math.min(rms,.05)*.05;const thr=Math.max(.012,floor*3);
     if(rms>thr){spoke=true;sil=0}else sil+=dur;
     all.push(y);if(spoke||segLen<16000*.3){seg.push(y);segLen+=n}else{seg=[y];segLen=n}
     if(spoke&&(sil>(invView&&segLen<16000*6?1.4:.7)||segLen>16000*24))cut()};
    src.connect(proc);proc.connect(ac.destination);
    beat=0;for(let k=0;k<20&&!beat;k++)await nap(60);if(!beat)throw 0}; // « J’écoute » ne s’affiche que si du son arrive vraiment
  // Le micro ne donne plus rien depuis 1,5 s : on le rebranche (3 essais), puis on le dit clairement.
- const watch=async()=>{if(st!=='listening'||fixing||Date.now()-beat<1500)return;fixing=true;const g=gen;
-  try{if(++fixN>3)throw 0;unplug();newAc();const tr=stream.getTracks()[0];if(!tr||tr.readyState==='ended'||tr.muted){const ns=await navigator.mediaDevices.getUserMedia(MIC);if(g!==gen||st!=='listening'){ns.getTracks().forEach(t=>t.stop());return}stream.getTracks().forEach(t=>t.stop());stream=ns}await build();if(g!==gen||st!=='listening')close()}
+ // Même chose si, dès l’ouverture, il n’envoie que du silence absolu (micro « muet » de l’iPhone).
+ const watch=async()=>{const mute=!alive&&Date.now()-openT>2500&&fixN<3,dead=Date.now()-beat>1500;if(st!=='listening'||fixing||!(mute||dead))return;fixing=true;const g=gen;
+  try{if(++fixN>3)throw 0;close();const ns=await getMic();if(g!==gen||st!=='listening'){ns.getTracks().forEach(t=>t.stop());return}stream=ns;newAc();await build();openT=Date.now();if(g!==gen||st!=='listening')close()}
   catch(e){if(fixN>3&&g===gen&&st==='listening'){gen++;clearInterval(tick);close();asrStatus('');set('idle','upstream_error')}}finally{fixing=false}};
- return{start(){if(st==='idle'){gen++;seg=[];segLen=0;spoke=false;sil=0;floor=.004;fixN=0;try{newAc()}catch(e){}}return new Promise(async(res,rej)=>{if(st!=='idle')return res();set('starting');getAsr().then(m=>m.load(asrProg,asrKey())).catch(()=>{});
-  try{stream=await navigator.mediaDevices.getUserMedia(MIC)}catch(e){set('idle','not_granted');return rej({code:'not_granted'})}
-  try{for(let k=0;;k++){try{await build();break}catch(e){if(k>1)throw e;unplug();newAc()}}}catch(e){close();set('idle','upstream_error');return rej({code:'upstream_error'})}
-  all=[];t0=Date.now();tick=setInterval(()=>{watch();const s=Math.round((Date.now()-t0)/1000);asrStatus((asrReady===asrKey()?'J’écoute':'Préparation du '+asrName()+'…')+' · '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+(pend?' · analyse…':''))},400);set('listening');res()})},
-  stop(o){if(st!=='listening')return Promise.resolve();clearInterval(tick);set('finishing');close();
+ return{start(){if(st==='idle'){gen++;seg=[];segLen=0;spoke=false;sil=0;floor=.004;fixN=0;clearTimeout(hotT);if(!warm()){if(hot)close();try{newAc()}catch(e){}}}return new Promise(async(res,rej)=>{if(st!=='idle')return res();set('starting');getAsr().then(m=>m.load(asrProg,asrKey())).catch(()=>{});
+  if(hot)hot=false;else{try{stream=await getMic().catch(e=>{if(e===0)return getMic();throw e})}catch(e){try{ac.close().catch(()=>{})}catch(x){}const c=e&&/NotAllowed|NotFound|Security/.test(e.name)?'not_granted':'upstream_error';set('idle',c);return rej({code:c})}
+  try{for(let k=0;;k++){try{await build();break}catch(e){if(k>1)throw e;unplug();newAc()}}}catch(e){close();set('idle','upstream_error');return rej({code:'upstream_error'})}openT=Date.now();alive=false}
+  all=[];t0=Date.now();tick=setInterval(()=>{watch();const s=Math.round((Date.now()-t0)/1000);const n=Math.min(5,Math.round(lev*40));asrStatus((fixing?'Je relance le micro…':asrReady===asrKey()?'Micro '+'▮'.repeat(n)+'▯'.repeat(5-n):'Préparation du '+asrName()+'…')+' · '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+(pend?' · analyse…':''))},400);set('listening');res()})},
+  stop(o){if(st!=='listening')return Promise.resolve();clearInterval(tick);set('finishing');
+   // Erreur trouvée : le micro reste ouvert une minute (sans rien enregistrer), car l’iPhone refuse souvent de le rouvrir juste après la voix.
+   if(o&&o.drop&&!fixing){hot=true;clearTimeout(hotT);hotT=setTimeout(()=>{if(hot)close()},60000)}else close();
    if(!(o&&o.drop))cut();try{onMyAudio(URL.createObjectURL(wav(all)))}catch(e){}all=[];
    if(o&&o.drop){gen++;seg=[];segLen=0;spoke=false;asrStatus('');setTimeout(()=>set('idle','stopped'),0);return Promise.resolve()} // erreur trouvée : on peut reprendre tout de suite
    asrStatus('Analyse de la fin de ta récitation…');return queue.then(()=>{asrStatus('');set('idle','stopped')})},
+  release(){if(hot)close()},
   active:()=>st!=='idle',onPartial:()=>{},onFinal:f=>{hf.push(f)},onState:f=>{hs.push(f)}}}
 const engInv=()=>ui.engInv||(qEng?'local':'browser');
+const micOff=()=>{if(qEng)qEng.release()};
 function pickEngine(){dict=((invView?engInv():ui.engine)==='browser'&&wEng)?wEng:qEng||wEng}
 if(STANDALONE){dictReady=true;wEng=webDict();if(wEng)wireDict(wEng);if(navigator.mediaDevices&&window.MediaRecorder){qEng=quranEng();wireDict(qEng)}
  if(!ui.engine)ui.engine=(IOS||!wEng)?'coran':'browser';pickEngine();if(!dict)dictWhy='no-claude'}
@@ -447,6 +456,7 @@ function curVerse(v){document.querySelectorAll('.vs.cur').forEach(e=>e.classList
 
 /* ---------- routing ---------- */
 let curView='';
+document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('#lecgo')){ui.mode='lecture';saveUi()}},true);
 function route(){
  if(!Q)return;const h=location.hash.slice(1);
  if(rec.active&&dict)dict.stop().catch(()=>{});
@@ -462,7 +472,7 @@ function route(){
  document.querySelectorAll('.nav a').forEach(a=>a.toggleAttribute('aria-current',a.dataset.r===(curView==='sourate'?(isInv(S_n)?'invocations':'sourates'):h||'accueil')));
  drawChip();
 }
-addEventListener('hashchange',()=>{if((lect.on||lect.wait)&&dict){lect.on=lect.wait=false;dict.stop().catch(()=>{})}if(curView==='sourate'&&!/^#(sourate|invocation)-/.test(location.hash))stopAudio();route();scrollTo(0,0)});
+addEventListener('hashchange',()=>{micOff();if((lect.on||lect.wait)&&dict){lect.on=lect.wait=false;dict.stop().catch(()=>{})}if(curView==='sourate'&&!/^#(sourate|invocation)-/.test(location.hash))stopAudio();route();scrollTo(0,0)});
 function drawChip(){const p=P();$('#pchip').innerHTML=`<span class="dot" style="background:${esc(p.color)}">${esc(p.name.slice(0,1).toUpperCase())}</span>${esc(p.name)}`}
 
 /* ---------- home ---------- */
@@ -477,6 +487,7 @@ function viewHome(){
  <div class="row"><a class="btn" href="#sourate-${last.s}">Reprendre : ${esc(lc.tl)}, verset ${last.v}</a><a class="btn ghost" href="#profils">Changer de profil</a></div></div>
  <div class="mihrab" aria-hidden="true">${mihrabSvg()}<div class="in"><div class="ar">${esc(short)}</div><small>${esc(lc.tl)} · ${last.s}:${last.v}</small></div></div>
  </div><div class="arcade" aria-hidden="true"></div></section><div class="band" aria-hidden="true"></div>
+ ${lecLast()?`<section class="sec" style="padding-bottom:0"><div class="wrap">${lecCard()}</div></section>`:''}
  ${INV.length?`<section class="sec" style="padding-bottom:0"><div class="wrap"><div class="panel hcta"><div><h3>Invocations</h3><span class="note">${count(p,'learn',isInv)} apprises et ${count(p,'memo',isInv)} mémorisées sur ${INVTOT} : matin et soir, prière, repas, voyage…</span></div><a class="btn" href="#invocations">Ouvrir les invocations</a></div></div></section>`:''}
  <section class="sec" id="liste"><div class="wrap"><h2>Les 114 sourates</h2><p class="note">${STANDALONE?'Les 114 sourates sont complètes : texte, traduction, tafsir et récitation verset par verset (Saad al-Ghamdi). La récitation se charge depuis internet, sauf pour al-Fâtiha, le Juz ʿAmma, al-Kahf, Yâ-Sîn, ar-Rahmân, al-Wâqiʿa et al-Mulk qui sont intégrées.':'L’audio verset par verset (Saad al-Ghamdi) est inclus pour al-Fâtiha, le Juz ʿAmma, al-Kahf, Yâ-Sîn, ar-Rahmân, al-Wâqiʿa et al-Mulk. Toutes les sourates ont l’audio sur ton site personnel. Le texte, la traduction et le tafsir couvrent tout le Coran.'}</p>
  <div class="tools"><input id="q" type="search" placeholder="Chercher une sourate (nom ou numéro)" value="${esc(ui.q)}" aria-label="Chercher une sourate">
@@ -502,7 +513,8 @@ function mihrabSvg(){return`<svg viewBox="0 0 400 500" preserveAspectRatio="xMid
 <line x1="200" y1="68" x2="200" y2="120" stroke="#e2b45c" stroke-width="1.5"/>
 <path d="M188 120h24l-4 8 6 10-14 16-14-16 6-10z" fill="#e2b45c"/><circle cx="200" cy="140" r="16" fill="#ffd27a" opacity=".25"/>
 <path d="M30 470h340" stroke="#e2b45c" stroke-width="1.5" opacity=".6"/></svg>`}
-function footer(){return`<footer class="foot"><div class="wrap">Texte uthmani et traduction française (Hamidullah, via quranenc / quran-json) · Tafsir : al-Mukhtasar en français (Markaz Tafsîr, via QuranEnc), Ibn Kathir anglais (abrégé, Darussalam) et arabe, via quran.com / tafsir_api · Récitation : Saad al-Ghamdi (versebyversequran). La correction automatique repère les mots oubliés ou différents, pas les règles de tajwid. · Invocations : Hisn al-Muslim de Saïd al-Qahtani, texte arabe et audio (Hamad ad-Duraihim) de hisnmuslim.com via rn0x/Adhkar-json, références et textes du soir via asellam/hisnelmuslim, traduction française de l’édition arabe-français « La Citadelle du musulman » · <a href="#confidentialite">Confidentialité</a></div></footer>`}
+const VER='31/12/2026, n° 3';
+function footer(){return`<footer class="foot"><div class="wrap">Version ${VER} · Texte uthmani et traduction française (Hamidullah, via quranenc / quran-json) · Tafsir : al-Mukhtasar en français (Markaz Tafsîr, via QuranEnc), Ibn Kathir anglais (abrégé, Darussalam) et arabe, via quran.com / tafsir_api · Récitation : Saad al-Ghamdi (versebyversequran). La correction automatique repère les mots oubliés ou différents, pas les règles de tajwid. · Invocations : Hisn al-Muslim de Saïd al-Qahtani, texte arabe et audio (Hamad ad-Duraihim) de hisnmuslim.com via rn0x/Adhkar-json, références et textes du soir via asellam/hisnelmuslim, traduction française de l’édition arabe-français « La Citadelle du musulman » · <a href="#confidentialite">Confidentialité</a></div></footer>`}
 
 /* ---------- invocations ---------- */
 const plain=t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[’ʿ]/g,"'");
@@ -551,7 +563,7 @@ function viewSurah(n){
  <div class="bars" style="margin:18px 0 14px">${barH(iv?'Apprises':'Appris',l,N,'',iv&&'invocations')}${barH(iv?'Mémorisées':'Mémorisé',m,N,'m',iv&&'invocations')}</div>
  <div class="archtabs" role="tablist">${tabs.map(([k,t])=>`<button role="tab" data-m="${k}" aria-selected="${ui.mode===k}">${t}</button>`).join('')}</div>
  </div></section><div class="band" aria-hidden="true"></div><div class="wrap" id="body"></div>${footer()}`;
- document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{if((rec.active||lect.on)&&dict)dict.stop().catch(()=>{});lect.on=false;ui.mode=b.dataset.m;saveUi();stopAudio();route()});
+ document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{if((rec.active||lect.on)&&dict)dict.stop().catch(()=>{});lect.on=false;micOff();ui.mode=b.dataset.m;saveUi();stopAudio();route()});
  (({lire:modeRead,lecture:modeLect,memoriser:modeMemo,reciter:modeRecite})[ui.mode]||modeRead)();
 }
 function sw(id,label,on){return`<label class="sw"><input type="checkbox" id="${id}" ${on?'checked':''}>${label}</label>`}
@@ -636,9 +648,10 @@ function sayWord(v,k,t,q){return new Promise(res=>{const done=()=>{wordAud.onend
 async function sayG(list){for(const g of list){if(lect.on)return;const w=lect.G[g],el=document.querySelector(`#lw [data-g="${g}"]`);if(el)el.classList.add('play');await sayWord(w.v,w.k,w.t,w.q);if(el)el.classList.remove('play');await new Promise(r=>setTimeout(r,400))}}
 function modeLect(){
  const c=ch(S_n),N=c.v.length,can=!!dict&&!dictOff;
- if(lect.s!==S_n){lect.s=S_n;lect.G=lectAll();lect.st=[];lect.cur=0;lect.err=null}
+ if(lect.s!==S_n||lect.p!==P().id){lect.s=S_n;lect.p=P().id;lect.G=lectAll();lect.st=[];lect.cur=0;lect.err=null;lect.tried=null;lect.moved=false;const v0=lecOf(S_n);lect.back=v0;if(v0)lect.cur=Math.max(0,lect.G.findIndex(w=>w.v===v0))}
  const G=lect.G,byV={};G.forEach((w,g)=>{(byV[w.v]||(byV[w.v]={}))[w.i]=g});
  $('#body').innerHTML=`<div class="lect${tjOn()?' tj':''}">
+ <div id="lback">${lect.back?`<div class="panel"><h3>Tu t’étais arrêté ${isInv(S_n)?'à l’invocation':'au verset'} ${lect.back}</h3><p>Touche le micro pour continuer à partir de là.</p><div class="row"><button class="btn sm" id="lbgo">Voir ${isInv(S_n)?'l’invocation':'le verset'} ${lect.back}</button><button class="btn ghost sm" id="lb1">Recommencer au début</button></div></div>`:''}</div>
  <p class="note" style="margin-top:14px">Appuie une seule fois sur le micro et lis ${isInv(S_n)?'l’invocation, ou plusieurs à la suite, d’une traite. Lis chacune une seule fois ici, même si elle se répète d’habitude':'la sourate d’une traite'}. Si tu te trompes, je t’arrête à la pause qui suit, une voix te dit le bon mot, et tu reprends à partir de là. <b>Touche un mot</b> pour l’entendre.</p>${invMic()}
  <div class="opts"><label class="f">${isInv(S_n)?'Commencer à l’invocation':'Commencer au verset'} <select id="lsv">${c.v.map((_,k)=>`<option value="${k+1}" ${G[lect.cur]&&G[lect.cur].v===k+1?'selected':''}>${k+1}</option>`).join('')}</select></label>${sw('o-lst','M’arrêter à chaque erreur',ui.lstop!==false)}${sw('o-ls','Voix plus lente',ui.lslow)}${tjSw()}${isInv(S_n)?engSel():''}</div><div id="tjbox">${tjLegend()}</div>
  ${basm(S_n)}
@@ -648,7 +661,8 @@ function modeLect(){
   :`<div class="msg"><b>Le micro n’est pas disponible ici.</b> Ouvre l’appli depuis ton site pour que je puisse t’écouter. Tu peux quand même toucher chaque mot pour l’entendre.</div>`}
  </div>`;
  lectPaint();
- $('#lsv').onchange=e=>{if(lect.on)return;const v=+e.target.value;lect.cur=G.findIndex(w=>w.v===v);lect.st=[];lect.err=null;$('#lres').innerHTML='';lectPaint();lectScroll(lect.cur)};
+ const bg=$('#lbgo');if(bg){bg.onclick=()=>lectScroll(lect.cur);$('#lb1').onclick=()=>{if(lect.on)return;lect.cur=0;lect.st=[];lect.err=null;lect.back=0;lect.moved=true;lecSave(true);$('#lback').innerHTML='';$('#lsv').value='1';lectPaint();drawLMic()}}
+ $('#lsv').onchange=e=>{if(lect.on)return;const v=+e.target.value;lect.cur=G.findIndex(w=>w.v===v);lect.tried=null;lect.moved=true;lecSave(true);lect.st=[];lect.err=null;$('#lres').innerHTML='';lectPaint();lectScroll(lect.cur)};
  const tj=$('#o-tj');if(tj)tj.onchange=()=>{P().opts.tj=tj.checked;save();tjEnsure(S_n);$('.lect').classList.toggle('tj',tjOn());$('#tjbox').innerHTML=tjLegend();lectPaint()};
  $('#o-lst').onchange=e=>{ui.lstop=e.target.checked;saveUi()};$('#o-ls').onchange=e=>{ui.lslow=e.target.checked;saveUi()};
  $('#lw').onclick=e=>{const el=e.target.closest('[data-g]');if(!el||lect.on)return;sayG([+el.dataset.g])};
@@ -667,9 +681,17 @@ function lectMic(from,n=0){clearTimeout(lectW);if(!dict)return;if(rec.state!=='i
  if(from!=null)lect.cur=from;if(lect.cur>=lect.G.length){lect.cur=0;lect.st=[]}
  if(myUrl){URL.revokeObjectURL(myUrl);myUrl=null}stopAudio();try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}wordAud.pause();
  lect.base=lect.from=lect.cur;for(let g=lect.base;g<lect.G.length;g++){lect.st[g]=undefined;lect.heard[g]=''}
- lect.final='';lect.partial='';lect.on=true;lect.wait=true;lect.done=false;lect.err=null;$('#lres').innerHTML='';const fp=$('#lfix');if(fp)fp.remove();lectPaint();
- dict.start({language:STANDALONE?'ar-SA':AR[arI]}).catch(e=>{lect.on=lect.wait=false;dictErr(e&&e.code);drawLMic()})}
+ lect.final='';lect.partial='';lect.on=true;lect.wait=true;lect.done=false;lect.err=null;lect.moved=true;lect.back=0;{const b=$('#lback');if(b)b.innerHTML=''}$('#lres').innerHTML='';const fp=$('#lfix');if(fp)fp.remove();lectPaint();
+ dict.start({language:STANDALONE?'ar-SA':AR[arI]}).catch(e=>{lect.on=lect.wait=false;dictErr(e&&e.code);drawLMic();const b=$('#lres');if(b&&e&&e.code==='upstream_error'){b.innerHTML='<div class="prof"><h3>Le micro ne s’est pas rouvert</h3><p>Touche à nouveau le bouton du micro. Si cela continue, ferme complètement l’appli puis rouvre-la : tu reprendras à ce verset.</p></div>';b.scrollIntoView({block:'center'})}})}
 let lectT=0;
+// Appli fermée ou mise de côté : noter le verset, arrêter l’écoute et libérer le micro.
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)return;lecSave(true);if(lect.on&&dict&&dict===qEng)dict.stop().catch(()=>{});micOff()});
+addEventListener('pagehide',()=>{lecSave(true)});
+// ---- Reprendre la lecture guidée au verset où l’on s’est arrêté (une position par sourate et par profil)
+function lecSave(push){const s=lect.s,w=lect.G[lect.cur];if(!s||!lect.moved||lect.p!==P().id)return;const p=P(),l=p.lec||(p.lec={}),v=w?w.v:0;if(!l[s]||l[s].v!==v){l[s]={v,t:Date.now()};S.updated=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}lect.dirty=true}if(push&&lect.dirty){lect.dirty=false;pushRemote()}}
+const lecOf=s=>{const x=(P().lec||{})[s];return x&&x.v>1&&ch(+s)&&x.v<=ch(+s).v.length?x.v:0};
+const lecLast=()=>Object.entries(P().lec||{}).filter(([s])=>lecOf(s)).sort((a,b)=>b[1].t-a[1].t).map(([s,x])=>({s:+s,v:x.v}))[0]||null;
+function lecCard(){const l=lecLast();if(!l)return'';const c=ch(l.s),i=isInv(l.s);return`<div class="panel" style="margin:0"><h3>Reprendre ta lecture guidée</h3><p>${esc(i?c.fr:c.tl)} · tu t’étais arrêté ${i?'à l’invocation':'au verset'} ${l.v} sur ${c.v.length}.</p><a class="btn" id="lecgo" href="#${i?'invocation':'sourate'}-${l.s}">↻ Reprendre ${i?'à l’invocation':'au verset'} ${l.v}</a></div>`}
 function lectLive(fin){if(!lect.on&&!fin)return;const h=$('#heard');if(h)h.textContent=(lect.final+' '+lect.partial).trim().split(/\s+/).slice(-10).join(' ');
  if(fin)return lectAlign(true);if(!lectT)lectT=setTimeout(()=>{lectT=0;lectAlign(false)},250)}
 // Après un arrêt, on reprend souvent au début de la phrase plutôt qu’au mot exact : retrouver d’où la lecture repart.
@@ -682,10 +704,10 @@ function lectAlign(fin){
  r.lab.forEach((l,k)=>{const g=lect.base+k;lect.st[g]=l==='todo'?undefined:l;lect.heard[g]=r.heard[k]||''});
  lect.cur=lect.base+r.end;if(fin&&r.end)while(lect.cur<lect.G.length&&lect.G[lect.cur].o)lect.st[lect.cur++]='opt';
  if(lect.err!=null){for(let g=lect.err+1;g<lect.G.length;g++){lect.st[g]=undefined;lect.heard[g]=''}lect.cur=lect.err}
- if(lect.on&&lect.err==null&&ui.lstop!==false){let e=-1;for(let k=0;k<r.end;k++){const l=r.lab[k];if((l==='miss'&&k<last)||(l==='bad'&&(k<last||(fin&&k===r.end-1)))){e=k;break}}
-  if(e>=0){lect.err=lect.base+e;for(let g=lect.err+1;g<lect.G.length;g++){lect.st[g]=undefined;lect.heard[g]=''}lect.cur=lect.err;beep();if(dict)dict.stop({drop:true}).catch(()=>{})}}
- lectPaint();if(lect.on&&lect.err==null)lectScroll(Math.min(lect.cur,lect.G.length-1))}
-function lectFinish(){if(lect.done||!lect.wait)return;lect.done=true;lectAlign(true);lect.on=false;lect.wait=false;const h=$('#heard');if(h)h.textContent='';
+ if(lect.on&&lect.err==null&&ui.lstop!==false){let e=-1;for(let k=0;k<r.end;k++){const l=r.lab[k];if(lect.tried!=null&&Math.abs(lect.base+k-lect.tried)<=1&&(l==='miss'||l==='bad')){lect.st[lect.base+k]='near';continue}if((l==='miss'&&k<last)||(l==='bad'&&(k<last||(fin&&k===r.end-1)))){e=k;break}}
+  if(e>=0){lect.err=lect.tried=lect.base+e;for(let g=lect.err+1;g<lect.G.length;g++){lect.st[g]=undefined;lect.heard[g]=''}lect.cur=lect.err;beep();if(dict)dict.stop({drop:true}).catch(()=>{})}}
+ lecSave();lectPaint();if(lect.on&&lect.err==null)lectScroll(Math.min(lect.cur,lect.G.length-1))}
+function lectFinish(){if(lect.done||!lect.wait)return;lect.done=true;lectAlign(true);lect.on=false;lect.wait=false;lecSave(true);const h=$('#heard');if(h)h.textContent='';
  const G=lect.G;const vs={};for(let g=lect.base;g<lect.cur;g++){const w=G[g];const o=vs[w.v]||(vs[w.v]={ok:true,all:true});if(!['ok','near','opt'].includes(lect.st[g]))o.ok=false}
  Object.entries(vs).forEach(([v,o])=>{const first=G.findIndex(w=>w.v===+v),lastI=G.length-1-[...G].reverse().findIndex(w=>w.v===+v);if(o.ok&&first>=lect.base&&lastI<lect.cur)mark('learn',S_n,+v)});save();
  lectPaint();drawLMic();
@@ -856,7 +878,7 @@ function viewProfiles(){
 let fb=null,fbUser=null,fbReady=false;
 function mergeS(L,R){const out=JSON.parse(JSON.stringify(R));out.profiles=out.profiles||[];const empty=p=>!Object.keys(p.learn||{}).length&&!Object.keys(p.memo||{}).length;
  (L.profiles||[]).forEach(lp=>{const rp=out.profiles.find(x=>x.id===lp.id);
-  if(rp){['learn','memo'].forEach(k=>{rp[k]=rp[k]||{};for(const s in lp[k]||{}){const a=rp[k][s]||(rp[k][s]=[]);lp[k][s].forEach(v=>{if(!a.includes(v))a.push(v)})}})}
+  if(rp){['learn','memo'].forEach(k=>{rp[k]=rp[k]||{};for(const s in lp[k]||{}){const a=rp[k][s]||(rp[k][s]=[]);lp[k][s].forEach(v=>{if(!a.includes(v))a.push(v)})}});for(const s in lp.lec||{}){const l=rp.lec||(rp.lec={});if(!l[s]||l[s].t<lp.lec[s].t)l[s]=lp.lec[s]}}
   else if(!empty(lp)||!out.profiles.length)out.profiles.push(lp)});
  if(!out.profiles.find(p=>p.id===out.active))out.active=(out.profiles[0]||{}).id;return out}
 async function fbInit(){if(!STANDALONE)return;let cfg=null;try{cfg=(await import('./firebase-config.js')).default}catch(e){}if(!cfg||!cfg.apiKey)return;
